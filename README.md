@@ -4,8 +4,8 @@ The family recipes, kept on your own computer. One program for Windows
 (`cookbook.exe`) or Linux (`cookbook`), with nothing else to install.
 
 - **Recipes** in chapters (Breakfast, Mains, Baking…) and any number of
-  collections (Weeknights, Christmas…). Search finds names, ingredients
-  and notes.
+  collections (Weeknights, Christmas…). Search looks in names, descriptions,
+  ingredients and sources.
 - **Ingredients that scale:** change the serves and the amounts follow.
 - **Pictures:** drop photos on the window, or a photo of the original card.
 - **Made it:** mark the day you cooked it, and keep notes on what you changed.
