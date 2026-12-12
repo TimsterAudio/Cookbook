@@ -1,0 +1,35 @@
+[workspace]
+members = ["crates/cookbook-core"]
+
+[package]
+name = "cookbook"
+version = "0.1.0"
+description = "The family cookbook: recipes with pictures, collections, notes and a shopping list"
+edition = "2021"
+default-run = "cookbook"
+
+[dependencies]
+cookbook-core = { path = "crates/cookbook-core" }
+eframe = { version = "0.36", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+jiff = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+rfd = "0.15"
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true
+
+# Pictures are decoded and resized in debug builds too; keep that quick.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3

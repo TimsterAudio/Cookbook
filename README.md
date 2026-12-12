@@ -1,1 +1,32 @@
 # Cookbook
+
+The family recipes, kept on your own computer. One program for Windows
+(`cookbook.exe`) or Linux (`cookbook`), with nothing else to install.
+
+- **Recipes** in chapters (Breakfast, Mains, Baking…) and any number of
+  collections (Weeknights, Christmas…). Search looks in names, descriptions,
+  ingredients and sources.
+- **Ingredients that scale:** change the serves and the amounts follow.
+- **Pictures:** drop photos on the window, or a photo of the original card.
+- **Made it:** mark the day you cooked it, and keep notes on what you changed.
+- **Shopping list:** add a recipe's ingredients; the same things add up.
+- **Print** a recipe or the shopping list on one A4 page.
+
+The cookbook is one `.cookbook` file in a folder you choose. It saves itself
+a moment after each change, is locked while open so two computers can't
+change it at once, and keeps dated backups in a `Backups` folder beside it.
+
+Run `cookbook --sample` to look around a made-up cookbook.
+
+## Building
+
+```sh
+cargo build --release                                   # Linux
+cargo build --release --target x86_64-pc-windows-gnu    # Windows (needs gcc-mingw-w64-x86-64)
+```
+
+Checks: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+`cargo test --workspace`. `cargo run -p cookbook-core --example sample_book -- Sample.cookbook`
+writes the sample, with a few drawn pictures, as a file.
+
+Fonts: Fraunces and Inter, under the SIL Open Font License (`assets/fonts/OFL.txt`).
