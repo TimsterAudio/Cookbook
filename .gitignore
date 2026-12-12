@@ -1,3 +1,4 @@
 /target
 *.cookbook
 *.cookbook.lock
+docs/user-guide.html

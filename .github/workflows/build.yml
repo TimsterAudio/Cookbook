@@ -76,6 +76,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Add the user guide
+        run: cp docs/Cookbook-user-guide.pdf dist/
       - name: Write checksums
         run: cd dist && sha256sum cookbook-* > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Move the latest-build tag to this commit
@@ -92,6 +94,8 @@ jobs:
           make_latest: ${{ env.NAMED == 'true' }}
           body: |
             Download `cookbook-windows-x64.exe` for Windows, or `cookbook-linux-x64.tar.gz` for Linux. Each is the whole program.
+
+            `Cookbook-user-guide.pdf` is the user guide, ready to print.
 
             Built from ${{ github.sha }} by GitHub Actions, straight from the source in this repository.
 

@@ -26,6 +26,11 @@ From the [Releases page](https://github.com/TimsterAudio/Cookbook/releases):
 Linux. Each is the whole program. GitHub Actions builds both for every push
 to `main` ("Latest build") and for each version tag such as `v0.1.0`.
 
+The [user guide](docs/user-guide.md) is on each release too, as
+`Cookbook-user-guide.pdf`. After changing `docs/user-guide.md`, run
+`python3 docs/build_guide.py` (needs `pip install markdown` and Playwright)
+to make the PDF again.
+
 ## Building
 
 ```sh
