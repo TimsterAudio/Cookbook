@@ -19,6 +19,13 @@ change it at once, and keeps dated backups in a `Backups` folder beside it.
 
 Run `cookbook --sample` to look around a made-up cookbook.
 
+## Download
+
+From the [Releases page](https://github.com/TimsterAudio/Cookbook/releases):
+`cookbook-windows-x64.exe` for Windows, or `cookbook-linux-x64.tar.gz` for
+Linux. Each is the whole program. GitHub Actions builds both for every push
+to `main` ("Latest build") and for each version tag such as `v0.1.0`.
+
 ## Building
 
 ```sh
