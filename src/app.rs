@@ -85,6 +85,8 @@ pub struct CookbookApp {
     /// A message for the start screen, such as why a cookbook didn't open.
     message: Option<String>,
     me: String,
+    /// A page being opened in the browser to print, and its file.
+    printing: Option<(std::sync::mpsc::Receiver<Result<(), String>>, PathBuf)>,
 }
 
 impl CookbookApp {
@@ -114,6 +116,7 @@ impl CookbookApp {
             lock_prompt: None,
             message: None,
             me: who_am_i(),
+            printing: None,
         };
         match open {
             Some(Open::Sample) => app.open_sample(),
@@ -295,15 +298,19 @@ impl CookbookApp {
                     self.save_settings();
                 }
             }
-            Action::Print(name, html) => {
-                let r = print(&name, &html);
-                if let Some(d) = &mut self.doc {
-                    match r {
-                        Ok(()) => d.toast("Opened in your web browser to print"),
-                        Err(e) => d.toast(format!("Couldn't open the page to print: {e}")),
+            Action::Print(name, html) => match write_print(&name, &html) {
+                Ok(path) => {
+                    if let Some(d) = &mut self.doc {
+                        d.toast("Opening the page in your web browser…");
+                    }
+                    self.printing = Some((crate::opener::open(&path), path));
+                }
+                Err(e) => {
+                    if let Some(d) = &mut self.doc {
+                        d.toast(format!("Couldn't make the page to print: {e}"));
                     }
                 }
-            }
+            },
         }
     }
 
@@ -725,8 +732,9 @@ fn backup(book: &Book, settings: &Settings) -> cookbook_core::Result<PathBuf> {
 }
 
 /// Write a page to print and open it in the web browser.
-fn print(name: &str, html: &str) -> std::io::Result<()> {
-    let dir = std::env::temp_dir().join("Cookbook");
+/// Write a page to print, and say where it went.
+fn write_print(name: &str, html: &str) -> std::io::Result<PathBuf> {
+    let dir = crate::opener::print_dir();
     std::fs::create_dir_all(&dir)?;
     let safe: String = name
         .chars()
@@ -740,24 +748,7 @@ fn print(name: &str, html: &str) -> std::io::Result<()> {
         .collect();
     let path = dir.join(format!("{}.html", safe.trim()));
     std::fs::write(&path, html)?;
-    open_in_system(&path)
-}
-
-/// Open a file with whatever the system uses for it.
-pub fn open_in_system(path: &Path) -> std::io::Result<()> {
-    #[cfg(windows)]
-    {
-        std::process::Command::new("explorer").arg(path).spawn()?;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open").arg(path).spawn()?;
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        std::process::Command::new("xdg-open").arg(path).spawn()?;
-    }
-    Ok(())
+    Ok(path)
 }
 
 fn since(secs: i64) -> String {
@@ -804,6 +795,31 @@ impl eframe::App for CookbookApp {
         let ctx = ui.ctx().clone();
         let p = Palette::of(&ctx);
         let wake = self.doc.as_mut().and_then(|d| d.tick());
+        // How opening a page to print went.
+        if let Some((rx, path)) = &self.printing {
+            match rx.try_recv() {
+                Ok(r) => {
+                    let msg = match r {
+                        Ok(()) => "Opened in your web browser to print".to_string(),
+                        Err(why) => {
+                            ctx.copy_text(path.display().to_string());
+                            format!(
+                                "Couldn't open a web browser ({why}). The page is saved as {}; open it in your browser to print. Its location is copied.",
+                                path.display()
+                            )
+                        }
+                    };
+                    if let Some(d) = &mut self.doc {
+                        d.toast(msg);
+                    }
+                    self.printing = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.printing = None,
+            }
+        }
         ctx.request_repaint_after(
             wake.unwrap_or(Duration::from_secs(1))
                 .min(Duration::from_secs(1)),
@@ -1105,7 +1121,9 @@ fn toasts(ui: &mut egui::Ui, doc: &mut Doc) {
     let p = Palette::of(ui.ctx());
     let rect = ui.max_rect();
     let Some((text, at)) = &doc.toast else { return };
-    if at.elapsed() > Duration::from_secs(6) {
+    // Longer messages stay longer: 6 seconds, and more for reading.
+    let stay = Duration::from_secs((6 + text.len() as u64 / 20).min(20));
+    if at.elapsed() > stay {
         doc.toast = None;
         return;
     }
@@ -1120,10 +1138,14 @@ fn toasts(ui: &mut egui::Ui, doc: &mut Doc) {
                 .corner_radius(CornerRadius::same(theme::RADIUS))
                 .inner_margin(Margin::symmetric(16, 10))
                 .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(text)
-                            .font(theme::body(14.0))
-                            .color(p.paper),
+                    ui.set_max_width(640.0);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(text)
+                                .font(theme::body(14.0))
+                                .color(p.paper),
+                        )
+                        .wrap(),
                     );
                 });
         });

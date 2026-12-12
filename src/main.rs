@@ -10,6 +10,7 @@
 
 mod app;
 mod doc;
+mod opener;
 mod pictures;
 mod settings;
 mod theme;
