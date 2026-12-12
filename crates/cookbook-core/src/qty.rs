@@ -3,8 +3,9 @@
 //! rest, so a recipe can be made for more or fewer people and the shopping
 //! list can add the same thing up from two recipes.
 //!
-//! Ingredients are kept as the text that was typed, one per line; a line
-//! ending in ':' ("For the sauce:") is a heading.
+//! Ingredients are kept as rows (`Row`): an amount, a unit and the
+//! ingredient, each as typed, or a heading ("For the sauce"). Lines of text,
+//! such as a list pasted in, are read into rows with `rows`.
 
 /// How much: one number, or a range ("2-3").
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -83,6 +84,84 @@ impl Ingredient {
     pub fn is_heading(&self) -> bool {
         matches!(self, Ingredient::Heading(_))
     }
+}
+
+/// One ingredient as it's kept: the amount, unit and ingredient each as
+/// typed, or a heading such as "For the sauce".
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Row {
+    pub heading: bool,
+    pub qty: String,
+    pub unit: String,
+    pub name: String,
+}
+
+impl Row {
+    pub fn heading(name: &str) -> Row {
+        Row {
+            heading: true,
+            name: name.trim().to_string(),
+            ..Row::default()
+        }
+    }
+
+    pub fn item(qty: &str, unit: &str, name: &str) -> Row {
+        Row {
+            heading: false,
+            qty: qty.trim().to_string(),
+            unit: unit.trim().to_string(),
+            name: name.trim().to_string(),
+        }
+    }
+
+    /// Nothing typed in it.
+    pub fn is_empty(&self) -> bool {
+        self.qty.trim().is_empty() && self.unit.trim().is_empty() && self.name.trim().is_empty()
+    }
+
+    /// Read for showing and scaling.
+    pub fn ingredient(&self) -> Ingredient {
+        if self.heading {
+            return Ingredient::Heading(self.name.trim().trim_end_matches(':').to_string());
+        }
+        let qty = self.qty.trim();
+        // The amount only counts if it's the whole box: "2-3" or "1½", not
+        // "a few".
+        let amount = read_amount(qty).and_then(|(a, n)| qty[n..].trim().is_empty().then_some(a));
+        Ingredient::Item {
+            amount,
+            amount_text: qty.to_string(),
+            unit: self.unit.trim().to_string(),
+            name: self.name.trim().to_string(),
+        }
+    }
+
+    /// The row for a line of text: "600 g baby potatoes", "For the sauce:".
+    pub fn from_line(line: &str) -> Option<Row> {
+        Some(match parse_line(line)? {
+            Ingredient::Heading(h) => Row::heading(&h),
+            Ingredient::Item {
+                amount_text,
+                unit,
+                name,
+                ..
+            } => Row::item(&amount_text, &unit, &name),
+        })
+    }
+
+    /// The row written as one line, as `from_line` reads it.
+    pub fn line(&self) -> String {
+        if self.heading {
+            format!("{}:", self.name.trim())
+        } else {
+            self.ingredient().line(1.0)
+        }
+    }
+}
+
+/// Read lines of text into rows, skipping blank lines.
+pub fn rows(text: &str) -> Vec<Row> {
+    text.lines().filter_map(Row::from_line).collect()
 }
 
 /// Read every line of a recipe's ingredients, skipping blank lines.
@@ -480,6 +559,25 @@ mod tests {
         assert_eq!(number(12.4, ""), "12");
         assert_eq!(number(1234.0, "g"), "1235");
         assert_eq!(number(1.5, "kg"), "1½");
+    }
+
+    #[test]
+    fn rows_from_lines_and_back() {
+        let r = rows("For the sauce:\n1½ cups milk\n\n2-3 cloves garlic\nSalt and pepper");
+        assert_eq!(r.len(), 4);
+        assert_eq!(r[0], Row::heading("For the sauce"));
+        assert_eq!(r[1], Row::item("1½", "cups", "milk"));
+        assert_eq!(r[2], Row::item("2-3", "cloves", "garlic"));
+        assert_eq!(r[3], Row::item("", "", "Salt and pepper"));
+        assert_eq!(r[0].line(), "For the sauce:");
+        assert_eq!(r[1].line(), "1½ cups milk");
+        // A row scales from its own boxes.
+        assert_eq!(r[1].ingredient().line(2.0), "3 cups milk");
+        assert_eq!(
+            Row::item("a few", "", "olives").ingredient().line(2.0),
+            "a few olives"
+        );
+        assert!(Row::item(" ", "", "").is_empty());
     }
 
     #[test]

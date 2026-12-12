@@ -6,7 +6,8 @@ The family recipes, kept on your own computer. One program for Windows
 - **Recipes** in chapters (Breakfast, Mains, Baking…) and any number of
   collections (Weeknights, Christmas…). Search looks in names, descriptions,
   ingredients and sources.
-- **Ingredients that scale:** change the serves and the amounts follow.
+- **Ingredients that scale:** each kept as amount, unit and ingredient, so
+  changing the serves changes the amounts. Paste a list and it's split up.
 - **Pictures:** drop photos on the window, or a photo of the original card.
 - **Made it:** mark the day you cooked it, and keep notes on what you changed.
 - **Shopping list:** add a recipe's ingredients; the same things add up.

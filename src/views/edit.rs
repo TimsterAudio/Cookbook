@@ -5,8 +5,9 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use cookbook_core::model::{Id, Recipe};
+use cookbook_core::model::{steps, Id, IngredientRow, Recipe};
 use cookbook_core::picture::{self, Prepared};
+use cookbook_core::qty;
 use eframe::egui::{self, vec2, Margin, TextureHandle};
 
 use crate::app::{Action, Route};
@@ -27,11 +28,34 @@ pub struct Editor {
     cook: String,
     serves: String,
     collections: BTreeSet<Id>,
+    /// Collections typed in that don't exist yet; made on Save.
+    new_collections: Vec<String>,
+    collection_text: String,
     pics: Vec<Pic>,
     removed: Vec<Id>,
     confirm_delete: bool,
     error: Option<String>,
     focus_name: bool,
+    /// A row being dragged to a new place.
+    drag: Option<(List, usize)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum List {
+    Ingredients,
+    Steps,
+}
+
+const QTY_W: f32 = 64.0;
+const UNIT_W: f32 = 84.0;
+const HANDLE_W: f32 = 18.0;
+
+fn ing_id(i: usize, field: &str) -> egui::Id {
+    egui::Id::new(("edit-ingredient", i, field))
+}
+
+fn step_id(i: usize) -> egui::Id {
+    egui::Id::new(("edit-step", i))
 }
 
 /// Read and add picture files to a recipe straight away (dropped on it).
@@ -97,7 +121,19 @@ impl Editor {
             confirm_delete: false,
             error: None,
             focus_name: id.is_none(),
-            draft,
+            new_collections: Vec::new(),
+            collection_text: String::new(),
+            drag: None,
+            draft: {
+                let mut d = draft;
+                if d.ingredients.is_empty() {
+                    d.ingredients.push(IngredientRow::default());
+                }
+                if d.method.is_empty() {
+                    d.method.push(String::new());
+                }
+                d
+            },
         }
     }
 
@@ -134,6 +170,7 @@ impl Editor {
         r.cook_min = cook;
         r.serves = serves;
         let collections = self.collections.clone();
+        let new_collections = self.new_collections.clone();
         let removed = self.removed.clone();
         let today = today();
         let pics = &self.pics;
@@ -141,6 +178,17 @@ impl Editor {
             let id = b.save_recipe(&r, today)?;
             for c in b.collections()? {
                 b.set_in_collection(id, c.id, collections.contains(&c.id))?;
+            }
+            for name in &new_collections {
+                let existing = b
+                    .collections()?
+                    .into_iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(name.trim()));
+                let cid = match existing {
+                    Some(c) => c.id,
+                    None => b.add_collection(name)?,
+                };
+                b.set_in_collection(id, cid, true)?;
             }
             for p in &removed {
                 b.delete_picture(*p)?;
@@ -234,108 +282,84 @@ impl Editor {
         }
         ui.add_space(12.0);
 
-        let wide = ui.available_width() >= 940.0;
-        let side_w = if wide { 340.0 } else { ui.available_width() };
-        let mut side = |ui: &mut egui::Ui, me: &mut Editor| {
-            ui.set_width(side_w);
-            ui::page(ui, Margin::same(20), |ui| {
-                ui.spacing_mut().item_spacing.y = 10.0;
-                ui::h2(ui, "Pictures");
-                me.pictures_ui(ui, doc, pics);
-            });
-            ui.add_space(14.0);
-            ui::page(ui, Margin::same(20), |ui| {
-                ui.spacing_mut().item_spacing.y = 8.0;
-                ui::h2(ui, "Collections");
-                if lookup.collections.is_empty() {
-                    ui::muted(ui, "No collections yet. Make one in the list on the left, such as Christmas or Weeknights.");
-                }
-                for c in &lookup.collections {
-                    let mut on = me.collections.contains(&c.id);
-                    if ui
-                        .checkbox(
-                            &mut on,
-                            egui::RichText::new(&c.name).font(theme::body(15.0)),
-                        )
-                        .changed()
-                    {
-                        if on {
-                            me.collections.insert(c.id);
-                        } else {
-                            me.collections.remove(&c.id);
-                        }
-                    }
-                }
-                ui.add_space(6.0);
-                ui.checkbox(
-                    &mut me.draft.favourite,
-                    egui::RichText::new("Favourite").font(theme::body(15.0)),
-                );
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Rating").font(theme::body(15.0)));
-                    if let Some(r) = ui::stars(ui, me.draft.rating, 22.0, true) {
-                        me.draft.rating = r;
-                    }
-                });
-            });
-        };
-        if wide {
+        let w = ui.available_width();
+        let gap = 18.0;
+        if w >= 1180.0 {
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 18.0;
-                ui.vertical(|ui| side(ui, self));
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.vertical(|ui| {
+                    ui.set_width(290.0);
+                    self.pictures_card(ui, doc, pics);
+                });
+                ui.vertical(|ui| {
+                    ui.set_width(330.0);
+                    self.details_card(ui, lookup);
+                });
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width());
-                    self.main_ui(ui, lookup);
+                    self.lists_card(ui);
+                });
+            });
+        } else if w >= 780.0 {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.vertical(|ui| {
+                    ui.set_width(320.0);
+                    self.details_card(ui, lookup);
+                    ui.add_space(14.0);
+                    self.pictures_card(ui, doc, pics);
+                });
+                ui.vertical(|ui| {
+                    ui.set_width(ui.available_width());
+                    self.lists_card(ui);
                 });
             });
         } else {
-            self.main_ui(ui, lookup);
+            self.details_card(ui, lookup);
             ui.add_space(14.0);
-            side(ui, self);
+            self.lists_card(ui);
+            ui.add_space(14.0);
+            self.pictures_card(ui, doc, pics);
         }
     }
 
-    fn main_ui(&mut self, ui: &mut egui::Ui, lookup: &Lookup) {
-        let p = ui::pal(ui);
-        ui::page(ui, Margin::same(22), |ui| {
-            ui.spacing_mut().item_spacing.y = 14.0;
+    // ------------------------------------------------------------ details
+
+    fn details_card(&mut self, ui: &mut egui::Ui, lookup: &Lookup) {
+        ui::page(ui, Margin::same(20), |ui| {
+            ui.spacing_mut().item_spacing.y = 12.0;
+            ui::h2(ui, "Details");
+            let w = ui.available_width();
             ui::field(ui, "Name", |ui| {
-                let r = ui::text_input(
-                    ui,
-                    &mut self.draft.name,
-                    "e.g. Lemon chicken traybake",
-                    f32::INFINITY,
-                );
+                let r = ui::text_input(ui, &mut self.draft.name, "e.g. Lemon chicken traybake", w);
                 if self.focus_name {
                     r.request_focus();
                     self.focus_name = false;
                 }
             });
-            let w = ui.available_width();
+            ui::field(ui, "Chapter", |ui| {
+                let mut options: Vec<(Option<Id>, String)> = vec![(None, "No chapter".into())];
+                options.extend(lookup.chapters.iter().map(|c| (Some(c.id), c.name.clone())));
+                ui::select(ui, "chapter", &mut self.draft.chapter, &options, w - 16.0);
+            });
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                let col = (w - 14.0) / 2.0;
-                ui.vertical(|ui| {
-                    ui.set_width(col);
-                    ui::field(ui, "Chapter", |ui| {
-                        let mut options: Vec<(Option<Id>, String)> =
-                            vec![(None, "No chapter".into())];
-                        options
-                            .extend(lookup.chapters.iter().map(|c| (Some(c.id), c.name.clone())));
-                        ui::select(ui, "chapter", &mut self.draft.chapter, &options, col - 16.0);
+                ui.spacing_mut().item_spacing.x = 10.0;
+                let col = ((w - 20.0) / 3.0).floor();
+                for (label, value, hint) in [
+                    ("Prep (min)", &mut self.prep, "15"),
+                    ("Cook (min)", &mut self.cook, "30"),
+                    ("Serves", &mut self.serves, "4"),
+                ] {
+                    ui.vertical(|ui| {
+                        ui.set_width(col);
+                        ui::field(ui, label, |ui| {
+                            ui::text_input(ui, value, hint, col);
+                        });
                     });
-                });
-                ui.vertical(|ui| {
-                    ui.set_width(col);
-                    ui::field(ui, "Where it's from", |ui| {
-                        ui::text_input(
-                            ui,
-                            &mut self.draft.source,
-                            "e.g. Nan's card box",
-                            f32::INFINITY,
-                        );
-                    });
-                });
+                }
+            });
+            ui::field(ui, "Where it's from", |ui| {
+                ui::text_input(ui, &mut self.draft.source, "e.g. Nan's card box", w);
             });
             ui::field(ui, "Description", |ui| {
                 ui::text_area(
@@ -345,131 +369,564 @@ impl Editor {
                     2,
                 );
             });
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                for (label, value, hint) in [
-                    ("Prep (minutes)", &mut self.prep, "15"),
-                    ("Cook (minutes)", &mut self.cook, "30"),
-                    ("Serves", &mut self.serves, "4"),
-                ] {
-                    ui.vertical(|ui| {
-                        ui.set_width(130.0);
-                        ui::field(ui, label, |ui| {
-                            ui::text_input(ui, value, hint, 110.0);
-                        });
-                    });
+            ui::field(ui, "Rating", |ui| {
+                if let Some(r) = ui::stars(ui, self.draft.rating, 24.0, true) {
+                    self.draft.rating = r;
                 }
             });
-            ui::field(ui, "Ingredients", |ui| {
-                ui::small(
-                    ui,
-                    "One to a line, amount first: “600 g baby potatoes”, “1½ cups milk”, “Salt and pepper”. A line ending in “:” is a heading, such as “For the sauce:”.",
-                    p.ink2,
-                );
-                ui::text_area(
-                    ui,
-                    &mut self.draft.ingredients,
-                    "8 chicken thighs\n600 g baby potatoes\n2 lemons",
-                    8,
-                );
-            });
-            ui::field(ui, "Method", |ui| {
-                ui::small(ui, "One step to a line. They're numbered for you.", p.ink2);
-                ui::text_area(
-                    ui,
-                    &mut self.draft.method,
-                    "Heat the oven to 220°C.\nToss the potatoes in the oil…",
-                    8,
-                );
-            });
+            ui::field(ui, "Collections", |ui| self.collections_ui(ui, lookup, w));
+            ui.checkbox(
+                &mut self.draft.favourite,
+                egui::RichText::new("Favourite").font(theme::body(15.0)),
+            );
         });
     }
 
-    fn pictures_ui(&mut self, ui: &mut egui::Ui, doc: &mut Doc, pics: &mut Pictures) {
+    /// The collections it's in as chips (click to take it out), the others
+    /// to click to put it in, and a box to make a new one.
+    fn collections_ui(&mut self, ui: &mut egui::Ui, lookup: &Lookup, w: f32) {
+        let p = ui::pal(ui);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for c in &lookup.collections {
+                let on = self.collections.contains(&c.id);
+                let label = if on {
+                    format!("{}  ×", c.name)
+                } else {
+                    format!("+ {}", c.name)
+                };
+                let tip = if on {
+                    "Take it out of this collection"
+                } else {
+                    "Put it in this collection"
+                };
+                if ui::chip(ui, &label, on).on_hover_text(tip).clicked() {
+                    if on {
+                        self.collections.remove(&c.id);
+                    } else {
+                        self.collections.insert(c.id);
+                    }
+                }
+            }
+            let mut drop = None;
+            for (i, name) in self.new_collections.iter().enumerate() {
+                if ui::chip(ui, &format!("{name}  ×"), true)
+                    .on_hover_text("New: made when you save")
+                    .clicked()
+                {
+                    drop = Some(i);
+                }
+            }
+            if let Some(i) = drop {
+                self.new_collections.remove(i);
+            }
+        });
+        let r = ui::text_input(
+            ui,
+            &mut self.collection_text,
+            "New collection, e.g. Christmas",
+            w,
+        );
+        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            let name = self.collection_text.trim().to_string();
+            if !name.is_empty() {
+                match lookup
+                    .collections
+                    .iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(&name))
+                {
+                    Some(c) => {
+                        self.collections.insert(c.id);
+                    }
+                    None => {
+                        if !self
+                            .new_collections
+                            .iter()
+                            .any(|n| n.eq_ignore_ascii_case(&name))
+                        {
+                            self.new_collections.push(name);
+                        }
+                    }
+                }
+                self.collection_text.clear();
+                r.request_focus();
+            }
+        }
+        if lookup.collections.is_empty() && self.new_collections.is_empty() {
+            ui::small(
+                ui,
+                "Type a name and press Enter to make a collection.",
+                p.ink2,
+            );
+        }
+    }
+
+    // ------------------------------------------------------------ ingredients and method
+
+    fn lists_card(&mut self, ui: &mut egui::Ui) {
+        let p = ui::pal(ui);
+        ui::page(ui, Margin::same(20), |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui::h2(ui, "Ingredients");
+            ui::small(
+                ui,
+                "Amount, unit and ingredient in their own boxes, so the recipe can be made for more or fewer people. Paste a whole list into any box and it's split into rows.",
+                p.ink2,
+            );
+            self.ingredients_ui(ui);
+            ui.add_space(14.0);
+            ui::h2(ui, "Method");
+            ui::small(
+                ui,
+                "A box for each step. Enter starts the next one. Drag the dots at the left of a row to move it.",
+                p.ink2,
+            );
+            self.steps_ui(ui);
+        });
+    }
+
+    fn ingredients_ui(&mut self, ui: &mut egui::Ui) {
         let p = ui::pal(ui);
         let w = ui.available_width();
-        if self.pics.is_empty() {
-            ui::no_picture(ui, vec2(w, (w * 0.6).round()), &self.draft.name, true);
+        let name_w = (w - HANDLE_W - QTY_W - UNIT_W - 28.0 - 4.0 * 6.0).max(120.0);
+
+        // A list pasted into one of the boxes becomes rows.
+        let mut ids = Vec::new();
+        for (i, row) in self.draft.ingredients.iter().enumerate() {
+            ids.push((i, ing_id(i, "name")));
+            if !row.heading {
+                ids.push((i, ing_id(i, "qty")));
+                ids.push((i, ing_id(i, "unit")));
+            }
         }
-        let mut make_main = None;
+        if let Some((i, text)) = take_paste(ui, &ids) {
+            let rows = qty::rows(&text);
+            if !rows.is_empty() {
+                // Into an empty row, the list takes its place; otherwise it
+                // goes after it.
+                if self.draft.ingredients[i].is_empty() {
+                    self.draft.ingredients.splice(i..=i, rows);
+                } else {
+                    self.draft.ingredients.splice(i + 1..i + 1, rows);
+                }
+                ui.memory_mut(|m| m.stop_text_input());
+            }
+        }
+
+        // Column labels.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.add_space(HANDLE_W);
+            for (label, width) in [("Amount", QTY_W), ("Unit", UNIT_W), ("Ingredient", name_w)] {
+                ui.allocate_ui(vec2(width, 16.0), |ui| {
+                    ui.set_width(width);
+                    ui.label(
+                        egui::RichText::new(label)
+                            .font(theme::medium(12.0))
+                            .color(p.ink2),
+                    );
+                });
+            }
+        });
+
+        let mut rects = Vec::new();
         let mut remove = None;
-        let n = self.pics.len();
-        let cell = ((w - 8.0) / 2.0).floor();
-        if n > 0 {
-            egui::Grid::new("edit-pics")
-                .spacing(vec2(8.0, 8.0))
-                .show(ui, |ui| {
-                    for (i, pic) in self.pics.iter().enumerate() {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 4.0;
-                            let size = vec2(cell, (cell * 0.75).round());
-                            let tex = match pic {
-                                Pic::Kept(id) => pics.get(ui.ctx(), &doc.book, *id, true),
-                                Pic::New(_, t) => t.clone(),
-                            };
-                            match tex {
-                                Some(t) => {
-                                    pictures::show(ui, &t, size, true);
-                                }
-                                None => {
-                                    ui::no_picture(ui, size, "?", false);
-                                }
+        let mut add_after = None;
+        let mut focus = None;
+        let n = self.draft.ingredients.len();
+        for i in 0..n {
+            let r = ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if handle(ui, egui::Id::new(("ing-handle", i))).drag_started() {
+                    self.drag = Some((List::Ingredients, i));
+                }
+                let row = &mut self.draft.ingredients[i];
+                if row.heading {
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut row.name)
+                            .id(ing_id(i, "name"))
+                            .hint_text("Heading, e.g. For the sauce")
+                            .font(theme::semi(15.0))
+                            .desired_width(QTY_W + UNIT_W + name_w + 12.0)
+                            .margin(Margin::symmetric(8, 6)),
+                    );
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        add_after = Some(i);
+                    }
+                } else {
+                    // Hints only in an empty row, so they aren't taken for
+                    // something typed.
+                    let blank = row.is_empty();
+                    let hint = |h: &'static str| if blank { h } else { "" };
+                    let a = cell(ui, &mut row.qty, ing_id(i, "qty"), hint("2"), QTY_W);
+                    let b = cell(ui, &mut row.unit, ing_id(i, "unit"), hint("cups"), UNIT_W);
+                    let c = cell(
+                        ui,
+                        &mut row.name,
+                        ing_id(i, "name"),
+                        hint("Ingredient"),
+                        name_w,
+                    );
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if a.lost_focus() && enter {
+                        focus = Some(ing_id(i, "unit"));
+                    } else if b.lost_focus() && enter {
+                        focus = Some(ing_id(i, "name"));
+                    } else if c.lost_focus() && enter {
+                        add_after = Some(i);
+                    }
+                }
+                if ui::round(ui, "×", "Take this line out").clicked() {
+                    remove = Some(i);
+                }
+            });
+            rects.push(r.response.rect);
+        }
+        if let Some(i) = remove {
+            self.draft.ingredients.remove(i);
+            if self.draft.ingredients.is_empty() {
+                self.draft.ingredients.push(IngredientRow::default());
+            }
+        }
+        if let Some(i) = add_after {
+            self.draft
+                .ingredients
+                .insert(i + 1, IngredientRow::default());
+            focus = Some(ing_id(i + 1, "qty"));
+        }
+        if let Some(id) = focus {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+        self.drop_drag(ui, List::Ingredients, &rects);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if ui::button(ui, "+ Ingredient", Btn::Secondary).clicked() {
+                self.draft.ingredients.push(IngredientRow::default());
+                let i = self.draft.ingredients.len() - 1;
+                ui.memory_mut(|m| m.request_focus(ing_id(i, "qty")));
+            }
+            if ui::button(ui, "+ Heading", Btn::Secondary)
+                .on_hover_text("A line such as “For the sauce” to group the ingredients under")
+                .clicked()
+            {
+                self.draft.ingredients.push(IngredientRow::heading(""));
+                let i = self.draft.ingredients.len() - 1;
+                ui.memory_mut(|m| m.request_focus(ing_id(i, "name")));
+            }
+        });
+    }
+
+    fn steps_ui(&mut self, ui: &mut egui::Ui) {
+        let p = ui::pal(ui);
+        let w = ui.available_width();
+        let box_w = (w - HANDLE_W - 22.0 - 28.0 - 3.0 * 6.0).max(120.0);
+        let mut rects = Vec::new();
+        let mut remove = None;
+        let mut split = None;
+        let n = self.draft.method.len();
+        for i in 0..n {
+            let r = ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if handle(ui, egui::Id::new(("step-handle", i))).drag_started() {
+                    self.drag = Some((List::Steps, i));
+                }
+                ui.allocate_ui(vec2(22.0, 30.0), |ui| {
+                    ui.set_width(22.0);
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new(format!("{}", i + 1))
+                            .font(theme::serif(18.0))
+                            .color(p.accent),
+                    );
+                });
+                let r = ui.add(
+                    egui::TextEdit::multiline(&mut self.draft.method[i])
+                        .id(step_id(i))
+                        .hint_text(if i == 0 {
+                            "e.g. Heat the oven to 220°C."
+                        } else {
+                            ""
+                        })
+                        .font(theme::body(15.0))
+                        .desired_width(box_w)
+                        .desired_rows(2)
+                        .margin(Margin::symmetric(8, 6)),
+                );
+                if r.changed() && self.draft.method[i].contains('\n') {
+                    split = Some(i);
+                }
+                if ui::round(ui, "×", "Take this step out").clicked() {
+                    remove = Some(i);
+                }
+            });
+            rects.push(r.response.rect);
+        }
+        if let Some(i) = split {
+            // Enter starts a new step; a pasted list becomes a step a line.
+            let text = std::mem::take(&mut self.draft.method[i]);
+            let ends_open = text.ends_with('\n');
+            let mut parts: Vec<String> = text
+                .split('\n')
+                .flat_map(|l| steps(l).into_iter().next())
+                .collect();
+            if parts.is_empty() || ends_open {
+                parts.push(String::new());
+            }
+            let last = i + parts.len() - 1;
+            self.draft.method.splice(i..=i, parts);
+            ui.memory_mut(|m| m.request_focus(step_id(last)));
+        }
+        if let Some(i) = remove {
+            self.draft.method.remove(i);
+            if self.draft.method.is_empty() {
+                self.draft.method.push(String::new());
+            }
+        }
+        self.drop_drag(ui, List::Steps, &rects);
+        if ui::button(ui, "+ Step", Btn::Secondary).clicked() {
+            self.draft.method.push(String::new());
+            let i = self.draft.method.len() - 1;
+            ui.memory_mut(|m| m.request_focus(step_id(i)));
+        }
+    }
+
+    /// While a row of `list` is dragged, show where it would go; when it's
+    /// let go, move it there.
+    fn drop_drag(&mut self, ui: &mut egui::Ui, list: List, rects: &[egui::Rect]) {
+        let Some((l, from)) = self.drag else { return };
+        if l != list || rects.is_empty() {
+            return;
+        }
+        let p = ui::pal(ui);
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        let y = ui
+            .ctx()
+            .pointer_interact_pos()
+            .map(|p| p.y)
+            .unwrap_or(rects[from].center().y);
+        let to = rects.iter().filter(|r| r.center().y < y).count();
+        let line_y = if to == 0 {
+            rects[0].top() - 2.0
+        } else {
+            rects[to - 1].bottom() + 2.0
+        };
+        let r0 = rects[0];
+        ui.painter().line_segment(
+            [
+                egui::pos2(r0.left(), line_y),
+                egui::pos2(r0.right(), line_y),
+            ],
+            egui::Stroke::new(2.5, p.accent),
+        );
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.drag = None;
+            let to = if to > from { to - 1 } else { to };
+            if to != from {
+                match list {
+                    List::Ingredients => {
+                        let row = self.draft.ingredients.remove(from);
+                        self.draft.ingredients.insert(to, row);
+                    }
+                    List::Steps => {
+                        let step = self.draft.method.remove(from);
+                        self.draft.method.insert(to, step);
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ pictures
+
+    fn pictures_card(&mut self, ui: &mut egui::Ui, doc: &mut Doc, pics: &mut Pictures) {
+        let p = ui::pal(ui);
+        ui::page(ui, Margin::same(20), |ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            ui::h2(ui, "Pictures");
+            let w = ui.available_width();
+            let big = vec2(w, (w * 0.75).round());
+            let tex_of = |pic: &Pic, pics: &mut Pictures, ui: &egui::Ui, thumb: bool| match pic {
+                Pic::Kept(id) => pics.get(ui.ctx(), &doc.book, *id, thumb),
+                Pic::New(_, t) => t.clone(),
+            };
+            match self
+                .pics
+                .first()
+                .and_then(|pic| tex_of(pic, pics, ui, false))
+            {
+                Some(t) => {
+                    pictures::show(ui, &t, big, true);
+                }
+                None => {
+                    ui::no_picture(ui, big, &self.draft.name, true);
+                }
+            }
+            // Small pictures: click one to make it the main one; × takes
+            // it off. The last tile adds more.
+            let per_row = 4;
+            let gap = 8.0;
+            let tile = ((w - gap * (per_row as f32 - 1.0)) / per_row as f32).floor();
+            let mut make_main = None;
+            let mut remove = None;
+            let mut add = false;
+            let count = self.pics.len() + 1;
+            for start in (0..count).step_by(per_row) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for i in start..(start + per_row).min(count) {
+                        let size = vec2(tile, (tile * 0.75).round());
+                        if i == self.pics.len() {
+                            let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+                            let h = r.hovered();
+                            ui.painter().rect(
+                                rect,
+                                egui::CornerRadius::same(theme::RADIUS),
+                                if h { p.tint } else { p.page },
+                                egui::Stroke::new(1.0, if h { p.ink2 } else { p.line2 }),
+                                egui::StrokeKind::Inside,
+                            );
+                            ui.painter().text(
+                                rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "+",
+                                theme::medium(22.0),
+                                p.ink2,
+                            );
+                            if r.on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("Add pictures…")
+                                .clicked()
+                            {
+                                add = true;
                             }
-                            ui.horizontal(|ui| {
-                                if i == 0 {
-                                    ui.label(
-                                        egui::RichText::new("Main picture")
-                                            .font(theme::medium(12.0))
-                                            .color(p.accent),
-                                    );
-                                } else if ui::link(ui, "Make main").clicked() {
-                                    make_main = Some(i);
-                                }
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        let r = ui.add(
-                                            egui::Label::new(
-                                                egui::RichText::new("Remove")
-                                                    .font(theme::body(12.0))
-                                                    .color(p.heat),
-                                            )
-                                            .sense(egui::Sense::click()),
-                                        );
-                                        if r.on_hover_cursor(egui::CursorIcon::PointingHand)
-                                            .clicked()
-                                        {
-                                            remove = Some(i);
-                                        }
-                                    },
-                                );
-                            });
-                        });
-                        if i % 2 == 1 || i + 1 == n {
-                            ui.end_row();
+                            continue;
+                        }
+                        let r = match tex_of(&self.pics[i], pics, ui, true) {
+                            Some(t) => pictures::show(ui, &t, size, true),
+                            None => ui::no_picture(ui, size, "?", false),
+                        };
+                        let r = r.interact(egui::Sense::click());
+                        if i == 0 {
+                            ui.painter().rect_stroke(
+                                r.rect.expand(1.5),
+                                egui::CornerRadius::same(theme::RADIUS + 2),
+                                egui::Stroke::new(2.0, p.accent),
+                                egui::StrokeKind::Outside,
+                            );
+                        }
+                        let x = egui::Rect::from_center_size(
+                            r.rect.right_top() + vec2(-11.0, 11.0),
+                            vec2(18.0, 18.0),
+                        );
+                        let xr = ui
+                            .interact(x, egui::Id::new(("pic-x", i)), egui::Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text("Take this picture off");
+                        if r.hovered() || xr.hovered() {
+                            ui.painter()
+                                .circle_filled(x.center(), 9.0, theme::alpha(p.ink, 0.75));
+                            ui.painter().text(
+                                x.center() - vec2(0.0, 1.0),
+                                egui::Align2::CENTER_CENTER,
+                                "×",
+                                theme::medium(13.0),
+                                p.paper,
+                            );
+                        }
+                        if xr.clicked() {
+                            remove = Some(i);
+                        } else if r
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(if i == 0 {
+                                "The main picture"
+                            } else {
+                                "Make this the main picture"
+                            })
+                            .clicked()
+                        {
+                            make_main = Some(i);
                         }
                     }
                 });
-        }
-        if let Some(i) = make_main {
-            let pic = self.pics.remove(i);
-            self.pics.insert(0, pic);
-        }
-        if let Some(i) = remove {
-            if let Pic::Kept(id) = self.pics.remove(i) {
-                self.removed.push(id);
             }
-        }
-        if ui::button(ui, "Add pictures…", Btn::Secondary).clicked() {
-            if let Some(files) = rfd::FileDialog::new()
-                .set_title("Add pictures")
-                .add_filter("Pictures", &picture::EXTENSIONS)
-                .pick_files()
-            {
-                let ctx = ui.ctx().clone();
-                self.add_files(&ctx, doc, &files);
+            if let Some(i) = remove {
+                if let Pic::Kept(id) = self.pics.remove(i) {
+                    self.removed.push(id);
+                }
+            } else if let Some(i) = make_main {
+                let pic = self.pics.remove(i);
+                self.pics.insert(0, pic);
             }
-        }
-        ui::small(ui, "Or drop picture files onto the window. A photo of the original handwritten card works well too.", p.ink2);
+            if add {
+                if let Some(files) = rfd::FileDialog::new()
+                    .set_title("Add pictures")
+                    .add_filter("Pictures", &picture::EXTENSIONS)
+                    .pick_files()
+                {
+                    let ctx = ui.ctx().clone();
+                    self.add_files(&ctx, doc, &files);
+                }
+            }
+            ui::small(
+                ui,
+                "Drop pictures onto the window, or click +. The first is the main one, shown in the list and printed; click another to make it the main one. A photo of the original handwritten card can go here too.",
+                p.ink2,
+            );
+        });
     }
+}
+
+/// A box in an ingredient row.
+fn cell(
+    ui: &mut egui::Ui,
+    value: &mut String,
+    id: egui::Id,
+    hint: &str,
+    width: f32,
+) -> egui::Response {
+    let p = ui::pal(ui);
+    ui.add(
+        egui::TextEdit::singleline(value)
+            .id(id)
+            .hint_text(egui::RichText::new(hint).color(theme::alpha(p.ink2, 0.6)))
+            .font(theme::body(15.0))
+            .desired_width(width)
+            .margin(Margin::symmetric(8, 6)),
+    )
+}
+
+/// The dotted handle that drags a row to a new place.
+fn handle(ui: &mut egui::Ui, id: egui::Id) -> egui::Response {
+    let p = ui::pal(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(HANDLE_W, 30.0), egui::Sense::hover());
+    let r = ui.interact(rect, id, egui::Sense::drag());
+    let color = if r.hovered() || r.dragged() {
+        p.ink
+    } else {
+        theme::alpha(p.ink2, 0.6)
+    };
+    for dx in [-3.0, 3.0] {
+        for dy in [-6.0, 0.0, 6.0] {
+            ui.painter()
+                .circle_filled(rect.center() + vec2(dx, dy), 1.6, color);
+        }
+    }
+    r.on_hover_cursor(egui::CursorIcon::Grab)
+        .on_hover_text("Drag to move")
+}
+
+/// A paste of several lines into one of `ids` (row, box): taken before the
+/// box sees it, since a one-line box would join the lines up.
+fn take_paste(ui: &egui::Ui, ids: &[(usize, egui::Id)]) -> Option<(usize, String)> {
+    let focused = ui.memory(|m| m.focused())?;
+    let row = ids.iter().find(|(_, id)| *id == focused)?.0;
+    ui.input_mut(|inp| {
+        let at = inp
+            .events
+            .iter()
+            .position(|e| matches!(e, egui::Event::Paste(t) if t.trim().contains('\n')))?;
+        match inp.events.remove(at) {
+            egui::Event::Paste(t) => Some((row, t)),
+            _ => None,
+        }
+    })
 }

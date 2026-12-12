@@ -19,6 +19,7 @@ pub struct SettingsView {
     /// Names being typed for chapters and collections, by kind and id.
     names: HashMap<(bool, Id), String>,
     new_chapter: String,
+    new_collection: String,
     confirm: Option<(bool, Id)>,
 }
 
@@ -159,7 +160,10 @@ impl SettingsView {
         ui::page(ui, Margin::same(22), |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             ui::h2(ui, "Collections");
-            ui::muted(ui, "A recipe can be in as many collections as you like. New ones are made in the list on the left.");
+            ui::muted(
+                ui,
+                "A recipe can be in as many collections as you like, such as Weeknights or Christmas. Removing a collection keeps its recipes.",
+            );
             if lookup.collections.is_empty() {
                 ui::small(ui, "No collections yet.", p.ink2);
             }
@@ -169,6 +173,16 @@ impl SettingsView {
                     self.remove(ui, doc, lookup, false, c.id);
                 });
             }
+            ui.horizontal(|ui| {
+                let r = ui::text_input(ui, &mut self.new_collection, "New collection", 300.0);
+                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if (ui::button(ui, "Add", Btn::Secondary).clicked() || enter)
+                    && !self.new_collection.trim().is_empty()
+                {
+                    let name = std::mem::take(&mut self.new_collection);
+                    doc.change("add the collection", |b| b.add_collection(&name));
+                }
+            });
         });
         changed
     }

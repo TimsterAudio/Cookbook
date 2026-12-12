@@ -239,8 +239,8 @@ pub fn book(today: Date) -> Book {
         r.rating = s.rating;
         r.source = s.source.into();
         r.favourite = s.favourite;
-        r.ingredients = s.ingredients.into();
-        r.method = s.method.into();
+        r.ingredients = crate::qty::rows(s.ingredients);
+        r.method = crate::model::steps(s.method);
         let added = ago(400);
         let id = book.save_recipe(&r, added).expect("the sample can be made");
         for c in s.collections {

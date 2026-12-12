@@ -239,8 +239,8 @@ mod tests {
         let mut r = Recipe::new(today);
         r.name = "Fish & chips".into();
         r.serves = Some(4);
-        r.ingredients = "For the batter:\n200 g flour\nSalt".into();
-        r.method = "Mix.\nFry <hot>.".into();
+        r.ingredients = crate::qty::rows("For the batter:\n200 g flour\nSalt");
+        r.method = vec!["Mix.".into(), "Fry <hot>.".into()];
         let html = recipe(&RecipePage {
             recipe: &r,
             chapter: Some("Mains"),

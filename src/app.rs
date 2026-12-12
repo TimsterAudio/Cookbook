@@ -79,7 +79,7 @@ pub struct CookbookApp {
     settings_view: views::settings::SettingsView,
     /// A collection being named in the sidebar: which (`None` for a new
     /// one) and the name so far.
-    naming: Option<(Option<Id>, String)>,
+    naming: Option<(Kind, Option<Id>, String)>,
     /// A cookbook someone else has open, waiting for a choice.
     lock_prompt: Option<(Book, Lock)>,
     /// A message for the start screen, such as why a cookbook didn't open.
@@ -371,7 +371,7 @@ impl CookbookApp {
         let favs = self.lookup.recipes.iter().filter(|r| r.favourite).count();
         egui::ScrollArea::vertical()
             .id_salt("side-scroll")
-            .max_height(height - 260.0)
+            .max_height((top + height - 126.0 - ui.cursor().top()).max(80.0))
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
@@ -384,77 +384,112 @@ impl CookbookApp {
                 }
                 ui.add_space(12.0);
                 side_heading(ui, "Chapters");
-                for c in &self.lookup.chapters {
-                    let n = self
-                        .lookup
-                        .recipes
-                        .iter()
-                        .filter(|r| r.chapter == Some(c.id))
-                        .count();
-                    if side_row(ui, &c.name, Some(n), on(Filter::Chapter(c.id))).clicked() {
-                        actions.push(Action::Filter(Filter::Chapter(c.id)));
+                let mut done: Option<(Kind, Option<Id>, String)> = None;
+                let mut delete: Option<(Kind, Id)> = None;
+                for kind in [Kind::Chapter, Kind::Collection] {
+                    if kind == Kind::Collection {
+                        ui.add_space(12.0);
+                        side_heading(ui, "Collections");
                     }
-                }
-                ui.add_space(12.0);
-                side_heading(ui, "Collections");
-                let mut rename_done: Option<(Option<Id>, String)> = None;
-                let mut delete: Option<Id> = None;
-                for c in &self.lookup.collections {
-                    if let Some((Some(id), name)) = &mut self.naming {
-                        if *id == c.id {
-                            if name_box(ui, name, &mut rename_done, Some(c.id)) {
-                                self.naming = None;
+                    let items: Vec<(Id, String, usize, Filter)> = match kind {
+                        Kind::Chapter => self
+                            .lookup
+                            .chapters
+                            .iter()
+                            .map(|c| {
+                                let n = self
+                                    .lookup
+                                    .recipes
+                                    .iter()
+                                    .filter(|r| r.chapter == Some(c.id))
+                                    .count();
+                                (c.id, c.name.clone(), n, Filter::Chapter(c.id))
+                            })
+                            .collect(),
+                        Kind::Collection => self
+                            .lookup
+                            .collections
+                            .iter()
+                            .map(|c| {
+                                let n = self
+                                    .lookup
+                                    .recipes
+                                    .iter()
+                                    .filter(|r| r.collections.contains(&c.id))
+                                    .count();
+                                (c.id, c.name.clone(), n, Filter::Collection(c.id))
+                            })
+                            .collect(),
+                    };
+                    for (id, name, n, filter) in items {
+                        if let Some((k, Some(nid), text)) = &mut self.naming {
+                            if *k == kind && *nid == id {
+                                if name_box(ui, text, &mut done, kind, Some(id)) {
+                                    self.naming = None;
+                                }
+                                continue;
                             }
-                            continue;
                         }
-                    }
-                    let n = self
-                        .lookup
-                        .recipes
-                        .iter()
-                        .filter(|r| r.collections.contains(&c.id))
-                        .count();
-                    let r = side_row(ui, &c.name, Some(n), on(Filter::Collection(c.id)));
-                    if r.clicked() {
-                        actions.push(Action::Filter(Filter::Collection(c.id)));
-                    }
-                    r.context_menu(|ui| {
-                        if ui.button("Rename").clicked() {
-                            self.naming = Some((Some(c.id), c.name.clone()));
-                            ui.close();
+                        let r = side_row(ui, &name, Some(n), on(filter));
+                        if r.clicked() {
+                            actions.push(Action::Filter(filter));
                         }
-                        if ui.button("Delete collection").clicked() {
-                            delete = Some(c.id);
-                            ui.close();
-                        }
-                    });
-                }
-                match &mut self.naming {
-                    Some((None, name)) => {
-                        if name_box(ui, name, &mut rename_done, None) {
-                            self.naming = None;
-                        }
-                    }
-                    _ => {
-                        ui.add_space(2.0);
-                        ui.horizontal(|ui| {
-                            ui.add_space(10.0);
-                            if ui::link(ui, "+ New collection").clicked() {
-                                self.naming = Some((None, String::new()));
+                        r.context_menu(|ui| {
+                            if ui.button("Rename").clicked() {
+                                self.naming = Some((kind, Some(id), name.clone()));
+                                ui.close();
+                            }
+                            let label = match kind {
+                                Kind::Chapter => "Remove chapter",
+                                Kind::Collection => "Delete collection",
+                            };
+                            if ui.button(label).clicked() {
+                                delete = Some((kind, id));
+                                ui.close();
                             }
                         });
                     }
+                    match &mut self.naming {
+                        Some((k, None, text)) if *k == kind => {
+                            if name_box(ui, text, &mut done, kind, None) {
+                                self.naming = None;
+                            }
+                        }
+                        _ => {
+                            ui.add_space(2.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(10.0);
+                                let label = match kind {
+                                    Kind::Chapter => "+ New chapter",
+                                    Kind::Collection => "+ New collection",
+                                };
+                                if ui::link(ui, label).clicked() {
+                                    self.naming = Some((kind, None, String::new()));
+                                }
+                            });
+                        }
+                    }
                 }
-                if let Some((id, name)) = rename_done {
+                if let Some((kind, id, name)) = done {
                     let name = name.trim().to_string();
                     if !name.is_empty() {
-                        match id {
-                            Some(id) => {
+                        match (kind, id) {
+                            (Kind::Chapter, Some(id)) => {
+                                doc.change("rename the chapter", |b| b.rename_chapter(id, &name));
+                            }
+                            (Kind::Collection, Some(id)) => {
                                 doc.change("rename the collection", |b| {
                                     b.rename_collection(id, &name)
                                 });
                             }
-                            None => {
+                            (Kind::Chapter, None) => {
+                                if let Some(id) =
+                                    doc.change("add the chapter", |b| b.add_chapter(&name))
+                                {
+                                    actions.push(Action::Filter(Filter::Chapter(id)));
+                                }
+                            }
+                            (Kind::Collection, None) => {
                                 if let Some(id) =
                                     doc.change("add the collection", |b| b.add_collection(&name))
                                 {
@@ -465,12 +500,25 @@ impl CookbookApp {
                     }
                     self.naming = None;
                 }
-                if let Some(id) = delete {
-                    doc.change("delete the collection", |b| b.delete_collection(id));
-                    if self.filter == Filter::Collection(id) {
-                        actions.push(Action::Filter(Filter::All));
+                if let Some((kind, id)) = delete {
+                    let (done, message, filter) = match kind {
+                        Kind::Chapter => (
+                            doc.change("remove the chapter", |b| b.delete_chapter(id)),
+                            "Chapter removed. Its recipes are still in the cookbook, with no chapter.",
+                            Filter::Chapter(id),
+                        ),
+                        Kind::Collection => (
+                            doc.change("delete the collection", |b| b.delete_collection(id)),
+                            "Collection deleted. Its recipes are still in the cookbook.",
+                            Filter::Collection(id),
+                        ),
+                    };
+                    if done.is_some() {
+                        if self.filter == filter {
+                            actions.push(Action::Filter(Filter::All));
+                        }
+                        doc.toast(message);
                     }
-                    doc.toast("Collection deleted. Its recipes are still in the cookbook.");
                 }
             });
 
@@ -608,18 +656,29 @@ fn paint_side_row(
     }
 }
 
-/// The box for naming a collection. Returns true when it's done with
-/// (Enter or Escape); the name is put in `done` when Enter was pressed.
+/// Chapters or collections, for naming one in the list on the left.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Kind {
+    Chapter,
+    Collection,
+}
+
+/// The box for naming a chapter or collection. Returns true when it's done
+/// with (Enter keeps the name, anything else leaves it).
 fn name_box(
     ui: &mut egui::Ui,
     name: &mut String,
-    done: &mut Option<(Option<Id>, String)>,
+    done: &mut Option<(Kind, Option<Id>, String)>,
+    kind: Kind,
     id: Option<Id>,
 ) -> bool {
     let r = ui.add(
         egui::TextEdit::singleline(name)
-            .id(egui::Id::new(("collection-name", id)))
-            .hint_text("Name, e.g. Christmas")
+            .id(egui::Id::new(("side-name", kind == Kind::Chapter, id)))
+            .hint_text(match kind {
+                Kind::Chapter => "Name, e.g. Soups",
+                Kind::Collection => "Name, e.g. Christmas",
+            })
             .font(theme::body(14.0))
             .desired_width(f32::INFINITY)
             .margin(Margin::symmetric(10, 6)),
@@ -629,7 +688,7 @@ fn name_box(
     }
     if r.lost_focus() {
         if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-            *done = Some((id, name.clone()));
+            *done = Some((kind, id, name.clone()));
         }
         return true;
     }

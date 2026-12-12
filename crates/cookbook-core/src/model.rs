@@ -6,6 +6,7 @@ use rusqlite::{params, OptionalExtension, Row};
 
 use crate::book::Book;
 use crate::error::{Error, Result};
+pub use crate::qty::Row as IngredientRow;
 use crate::qty::{self, Amount, Ingredient};
 
 pub type Id = i64;
@@ -36,10 +37,10 @@ pub struct Recipe {
     pub rating: u8,
     pub source: String,
     pub favourite: bool,
-    /// One ingredient a line; see [`qty`].
-    pub ingredients: String,
-    /// One step a line.
-    pub method: String,
+    /// In order; see [`qty::Row`].
+    pub ingredients: Vec<IngredientRow>,
+    /// The method, a step each.
+    pub method: Vec<String>,
     pub added: Date,
     pub changed: Date,
 }
@@ -57,8 +58,8 @@ impl Recipe {
             rating: 0,
             source: String::new(),
             favourite: false,
-            ingredients: String::new(),
-            method: String::new(),
+            ingredients: Vec::new(),
+            method: Vec::new(),
             added: today,
             changed: today,
         }
@@ -69,11 +70,20 @@ impl Recipe {
     }
 
     pub fn ingredient_list(&self) -> Vec<Ingredient> {
-        qty::parse_list(&self.ingredients)
+        self.ingredients
+            .iter()
+            .filter(|r| !r.is_empty())
+            .map(IngredientRow::ingredient)
+            .collect()
     }
 
+    /// The steps with something in them.
     pub fn steps(&self) -> Vec<String> {
-        steps(&self.method)
+        self.method
+            .iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
     }
 }
 
@@ -84,7 +94,7 @@ fn total(a: Option<u32>, b: Option<u32>) -> Option<u32> {
     }
 }
 
-/// The method's steps: one a line, blank lines skipped, and numbers typed
+/// Steps from text: one a line, blank lines skipped, and numbers typed
 /// at the start ("3. Bake") left off, since they're numbered when shown.
 pub fn steps(method: &str) -> Vec<String> {
     method
@@ -154,8 +164,8 @@ fn date(s: &str) -> Date {
 }
 
 fn read_recipe(r: &Row) -> rusqlite::Result<Recipe> {
-    let added: String = r.get(12)?;
-    let changed: String = r.get(13)?;
+    let added: String = r.get(10)?;
+    let changed: String = r.get(11)?;
     Ok(Recipe {
         id: r.get(0)?,
         name: r.get(1)?,
@@ -167,14 +177,14 @@ fn read_recipe(r: &Row) -> rusqlite::Result<Recipe> {
         rating: r.get::<_, i64>(7)?.clamp(0, 5) as u8,
         source: r.get(8)?,
         favourite: r.get::<_, i64>(9)? != 0,
-        ingredients: r.get(10)?,
-        method: r.get(11)?,
+        ingredients: Vec::new(),
+        method: Vec::new(),
         added: date(&added),
         changed: date(&changed),
     })
 }
 
-const RECIPE_COLS: &str = "id, name, chapter_id, description, prep_min, cook_min, serves, rating, source, favourite, ingredients, method, added, changed";
+const RECIPE_COLS: &str = "id, name, chapter_id, description, prep_min, cook_min, serves, rating, source, favourite, added, changed";
 
 impl Book {
     // ------------------------------------------------------------ meta
@@ -326,14 +336,67 @@ impl Book {
     // ------------------------------------------------------------ recipes
 
     pub fn recipe(&self, id: Id) -> Result<Option<Recipe>> {
-        Ok(self
+        let Some(mut r) = self
             .db()
             .query_row(
                 &format!("SELECT {RECIPE_COLS} FROM recipe WHERE id = ?1"),
                 [id],
                 read_recipe,
             )
-            .optional()?)
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        let mut st = self.db().prepare(
+            "SELECT heading, qty, unit, name FROM ingredient WHERE recipe_id = ?1 ORDER BY pos, id",
+        )?;
+        r.ingredients = st
+            .query_map([id], |row| {
+                Ok(IngredientRow {
+                    heading: row.get::<_, i64>(0)? != 0,
+                    qty: row.get(1)?,
+                    unit: row.get(2)?,
+                    name: row.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut st = self
+            .db()
+            .prepare("SELECT text FROM step WHERE recipe_id = ?1 ORDER BY pos, id")?;
+        r.method = st
+            .query_map([id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Some(r))
+    }
+
+    /// Keep a recipe's ingredients and steps, in place of what it had.
+    fn save_rows(&self, id: Id, r: &Recipe) -> Result<()> {
+        let db = self.db();
+        db.execute("DELETE FROM ingredient WHERE recipe_id = ?1", [id])?;
+        db.execute("DELETE FROM step WHERE recipe_id = ?1", [id])?;
+        let mut st = db.prepare(
+            "INSERT INTO ingredient (recipe_id, pos, heading, qty, unit, name) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
+        for (pos, row) in r.ingredients.iter().filter(|r| !r.is_empty()).enumerate() {
+            let (qty, unit) = if row.heading {
+                ("", "")
+            } else {
+                (row.qty.trim(), row.unit.trim())
+            };
+            st.execute(params![
+                id,
+                pos as i64,
+                row.heading as i64,
+                qty,
+                unit,
+                row.name.trim()
+            ])?;
+        }
+        let mut st = db.prepare("INSERT INTO step (recipe_id, pos, text) VALUES (?1, ?2, ?3)")?;
+        for (pos, text) in r.steps().iter().enumerate() {
+            st.execute(params![id, pos as i64, text])?;
+        }
+        Ok(())
     }
 
     /// Save a recipe: a new one (id 0) is added and gets its id.
@@ -344,8 +407,8 @@ impl Book {
         }
         if r.id == 0 {
             self.db().execute(
-                "INSERT INTO recipe (name, chapter_id, description, prep_min, cook_min, serves, rating, source, favourite, ingredients, method, changed, added)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+                "INSERT INTO recipe (name, chapter_id, description, prep_min, cook_min, serves, rating, source, favourite, changed, added)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
                 params![
                     name,
                     r.chapter,
@@ -356,16 +419,16 @@ impl Book {
                     r.rating.min(5) as i64,
                     r.source.trim(),
                     r.favourite as i64,
-                    r.ingredients.trim_end(),
-                    r.method.trim_end(),
                     today.to_string(),
                 ],
             )?;
-            Ok(self.db().last_insert_rowid())
+            let id = self.db().last_insert_rowid();
+            self.save_rows(id, r)?;
+            Ok(id)
         } else {
             let n = self.db().execute(
-                "UPDATE recipe SET name = ?1, chapter_id = ?2, description = ?3, prep_min = ?4, cook_min = ?5, serves = ?6, rating = ?7, source = ?8, favourite = ?9, ingredients = ?10, method = ?11, changed = ?12
-                 WHERE id = ?13",
+                "UPDATE recipe SET name = ?1, chapter_id = ?2, description = ?3, prep_min = ?4, cook_min = ?5, serves = ?6, rating = ?7, source = ?8, favourite = ?9, changed = ?10
+                 WHERE id = ?11",
                 params![
                     name,
                     r.chapter,
@@ -376,8 +439,6 @@ impl Book {
                     r.rating.min(5) as i64,
                     r.source.trim(),
                     r.favourite as i64,
-                    r.ingredients.trim_end(),
-                    r.method.trim_end(),
                     today.to_string(),
                     r.id,
                 ],
@@ -387,6 +448,7 @@ impl Book {
                     "That recipe isn't in the cookbook any more.".into(),
                 ));
             }
+            self.save_rows(r.id, r)?;
             Ok(r.id)
         }
     }
@@ -422,7 +484,9 @@ impl Book {
                     (SELECT MAX(day) FROM cooked c WHERE c.recipe_id = r.id),
                     (SELECT p.id FROM picture p WHERE p.recipe_id = r.id ORDER BY p.pos, p.id LIMIT 1),
                     (SELECT GROUP_CONCAT(collection_id) FROM recipe_collection rc WHERE rc.recipe_id = r.id),
-                    r.description, r.ingredients, r.source
+                    r.description,
+                    (SELECT GROUP_CONCAT(qty || ' ' || unit || ' ' || name, char(10)) FROM ingredient i WHERE i.recipe_id = r.id),
+                    r.source
              FROM recipe r",
         )?;
         let rows = st.query_map([], |r| {
@@ -431,7 +495,7 @@ impl Book {
             let last: Option<String> = r.get(9)?;
             let cols: Option<String> = r.get(11)?;
             let description: String = r.get(12)?;
-            let ingredients: String = r.get(13)?;
+            let ingredients: String = r.get::<_, Option<String>>(13)?.unwrap_or_default();
             let source: String = r.get(14)?;
             Ok(Summary {
                 id: r.get(0)?,
@@ -737,8 +801,9 @@ mod tests {
         let mut r = Recipe::new(day(1));
         r.name = "Lemon chicken traybake".into();
         r.serves = Some(4);
-        r.ingredients = "8 chicken thighs\n600 g baby potatoes\n2 lemons\nSalt and pepper".into();
-        r.method = "1. Heat the oven.\n\n2) Roast.\nServe.".into();
+        r.ingredients =
+            qty::rows("8 chicken thighs\n600 g baby potatoes\n2 lemons\nSalt and pepper");
+        r.method = steps("1. Heat the oven.\n\n2) Roast.\nServe.");
         r.id = book.save_recipe(&r, day(1)).unwrap();
         r
     }
@@ -857,7 +922,7 @@ mod tests {
         let r = traybake(&book);
         let mut curry = Recipe::new(day(1));
         curry.name = "Green curry".into();
-        curry.ingredients = "1 lemon\n300 g baby potatoes\n1-2 chillies".into();
+        curry.ingredients = qty::rows("1 lemon\n300 g baby potatoes\n1-2 chillies");
         curry.id = book.save_recipe(&curry, day(1)).unwrap();
         book.add_shopping("Milk").unwrap();
         book.add_recipe_to_shopping(&r, 1.5).unwrap();

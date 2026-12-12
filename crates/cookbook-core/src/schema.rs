@@ -6,7 +6,7 @@ use crate::error::{Error, Result};
 
 /// The file format. Goes up when the tables change; older files are
 /// brought up to date when opened.
-pub const VERSION: i64 = 1;
+pub const VERSION: i64 = 2;
 
 const TABLES: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -30,10 +30,23 @@ CREATE TABLE recipe (
     rating INTEGER NOT NULL DEFAULT 0,
     source TEXT NOT NULL DEFAULT '',
     favourite INTEGER NOT NULL DEFAULT 0,
-    ingredients TEXT NOT NULL DEFAULT '',
-    method TEXT NOT NULL DEFAULT '',
     added TEXT NOT NULL,
     changed TEXT NOT NULL
+);
+CREATE TABLE ingredient (
+    id INTEGER PRIMARY KEY,
+    recipe_id INTEGER NOT NULL REFERENCES recipe(id) ON DELETE CASCADE,
+    pos INTEGER NOT NULL,
+    heading INTEGER NOT NULL DEFAULT 0,
+    qty TEXT NOT NULL DEFAULT '',
+    unit TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE step (
+    id INTEGER PRIMARY KEY,
+    recipe_id INTEGER NOT NULL REFERENCES recipe(id) ON DELETE CASCADE,
+    pos INTEGER NOT NULL,
+    text TEXT NOT NULL
 );
 CREATE TABLE recipe_collection (
     recipe_id INTEGER NOT NULL REFERENCES recipe(id) ON DELETE CASCADE,
@@ -65,6 +78,8 @@ CREATE TABLE shopping (
     recipe TEXT NOT NULL DEFAULT '',
     ticked INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX ingredient_recipe ON ingredient(recipe_id, pos);
+CREATE INDEX step_recipe ON step(recipe_id, pos);
 CREATE INDEX note_recipe ON note(recipe_id);
 CREATE INDEX cooked_recipe ON cooked(recipe_id);
 CREATE INDEX picture_recipe ON picture(recipe_id, pos);
@@ -108,6 +123,57 @@ pub fn upgrade(db: &Connection) -> Result<()> {
     if v > VERSION {
         return Err(Error::TooNew(v));
     }
+    if v < 2 {
+        to_2(db)?;
+    }
+    Ok(())
+}
+
+/// Version 2: ingredients and steps in their own tables, a row each, in
+/// place of lines of text in the recipe.
+fn to_2(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE ingredient (
+            id INTEGER PRIMARY KEY,
+            recipe_id INTEGER NOT NULL REFERENCES recipe(id) ON DELETE CASCADE,
+            pos INTEGER NOT NULL,
+            heading INTEGER NOT NULL DEFAULT 0,
+            qty TEXT NOT NULL DEFAULT '',
+            unit TEXT NOT NULL DEFAULT '',
+            name TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE step (
+            id INTEGER PRIMARY KEY,
+            recipe_id INTEGER NOT NULL REFERENCES recipe(id) ON DELETE CASCADE,
+            pos INTEGER NOT NULL,
+            text TEXT NOT NULL
+        );
+        CREATE INDEX ingredient_recipe ON ingredient(recipe_id, pos);
+        CREATE INDEX step_recipe ON step(recipe_id, pos);",
+    )?;
+    let old: Vec<(i64, String, String)> = db
+        .prepare("SELECT id, ingredients, method FROM recipe")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, ingredients, method) in old {
+        for (pos, row) in crate::qty::rows(&ingredients).iter().enumerate() {
+            db.execute(
+                "INSERT INTO ingredient (recipe_id, pos, heading, qty, unit, name) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                rusqlite::params![id, pos as i64, row.heading as i64, row.qty, row.unit, row.name],
+            )?;
+        }
+        for (pos, text) in crate::model::steps(&method).iter().enumerate() {
+            db.execute(
+                "INSERT INTO step (recipe_id, pos, text) VALUES (?1, ?2, ?3)",
+                rusqlite::params![id, pos as i64, text],
+            )?;
+        }
+    }
+    db.execute_batch(
+        "ALTER TABLE recipe DROP COLUMN ingredients;
+         ALTER TABLE recipe DROP COLUMN method;
+         UPDATE meta SET value = '2' WHERE key = 'version';",
+    )?;
     Ok(())
 }
 
@@ -115,4 +181,54 @@ pub fn upgrade(db: &Connection) -> Result<()> {
 pub fn prepare(db: &Connection) -> Result<()> {
     db.execute_batch("PRAGMA foreign_keys = ON;")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_1_lines_become_rows() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO meta VALUES ('version', '1');
+             CREATE TABLE recipe (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+                 ingredients TEXT NOT NULL DEFAULT '', method TEXT NOT NULL DEFAULT '');
+             INSERT INTO recipe VALUES (1, 'Scones', 'For the dough:\n3 cups flour\n\n1 cup cream', '1. Mix.\n2. Bake.');",
+        )
+        .unwrap();
+        upgrade(&db).unwrap();
+        let rows: Vec<(i64, String, String, String)> = db
+            .prepare("SELECT heading, qty, unit, name FROM ingredient ORDER BY pos")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                (1, "".into(), "".into(), "For the dough".into()),
+                (0, "3".into(), "cups".into(), "flour".into()),
+                (0, "1".into(), "cup".into(), "cream".into()),
+            ]
+        );
+        let steps: Vec<String> = db
+            .prepare("SELECT text FROM step ORDER BY pos")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(steps, ["Mix.", "Bake."]);
+        let v: String = db
+            .query_row("SELECT value FROM meta WHERE key = 'version'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(v, "2");
+        // The old columns are gone.
+        assert!(db.prepare("SELECT ingredients FROM recipe").is_err());
+    }
 }
