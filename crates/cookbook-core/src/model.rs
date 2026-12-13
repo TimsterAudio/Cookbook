@@ -43,6 +43,15 @@ pub struct Recipe {
     pub method: Vec<String>,
     pub added: Date,
     pub changed: Date,
+    /// The recipe's number in the family's own numbering, such as "12".
+    pub index_no: String,
+    /// Calories and kilojoules a serve, as written.
+    pub kcal: Option<u32>,
+    pub kj: Option<u32>,
+    /// A line about cooking it in the microwave.
+    pub microwave: String,
+    /// The cook's notes: tips, swaps, where it came from.
+    pub notes: String,
 }
 
 impl Recipe {
@@ -62,6 +71,11 @@ impl Recipe {
             method: Vec::new(),
             added: today,
             changed: today,
+            index_no: String::new(),
+            kcal: None,
+            kj: None,
+            microwave: String::new(),
+            notes: String::new(),
         }
     }
 
@@ -129,7 +143,9 @@ pub struct Summary {
     /// The first picture, for the list.
     pub picture: Option<Id>,
     pub collections: Vec<Id>,
-    /// Name, description, ingredients and source, lower case, to search.
+    /// The family's number for it, or empty.
+    pub index_no: String,
+    /// Name, description, ingredients, source and notes, lower case, to search.
     pub search: String,
 }
 
@@ -181,10 +197,15 @@ fn read_recipe(r: &Row) -> rusqlite::Result<Recipe> {
         method: Vec::new(),
         added: date(&added),
         changed: date(&changed),
+        index_no: r.get(12)?,
+        kcal: r.get(13)?,
+        kj: r.get(14)?,
+        microwave: r.get(15)?,
+        notes: r.get(16)?,
     })
 }
 
-const RECIPE_COLS: &str = "id, name, chapter_id, description, prep_min, cook_min, serves, rating, source, favourite, added, changed";
+const RECIPE_COLS: &str = "id, name, chapter_id, description, prep_min, cook_min, serves, rating, source, favourite, added, changed, index_no, kcal, kj, microwave, notes";
 
 impl Book {
     // ------------------------------------------------------------ meta
@@ -407,8 +428,8 @@ impl Book {
         }
         if r.id == 0 {
             self.db().execute(
-                "INSERT INTO recipe (name, chapter_id, description, prep_min, cook_min, serves, rating, source, favourite, changed, added)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                "INSERT INTO recipe (name, chapter_id, description, prep_min, cook_min, serves, rating, source, favourite, changed, added, index_no, kcal, kj, microwave, notes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 params![
                     name,
                     r.chapter,
@@ -420,6 +441,12 @@ impl Book {
                     r.source.trim(),
                     r.favourite as i64,
                     today.to_string(),
+                    r.added.min(today).to_string(),
+                    r.index_no.trim(),
+                    r.kcal,
+                    r.kj,
+                    r.microwave.trim(),
+                    r.notes.trim(),
                 ],
             )?;
             let id = self.db().last_insert_rowid();
@@ -427,7 +454,8 @@ impl Book {
             Ok(id)
         } else {
             let n = self.db().execute(
-                "UPDATE recipe SET name = ?1, chapter_id = ?2, description = ?3, prep_min = ?4, cook_min = ?5, serves = ?6, rating = ?7, source = ?8, favourite = ?9, changed = ?10
+                "UPDATE recipe SET name = ?1, chapter_id = ?2, description = ?3, prep_min = ?4, cook_min = ?5, serves = ?6, rating = ?7, source = ?8, favourite = ?9, changed = ?10,
+                     index_no = ?12, kcal = ?13, kj = ?14, microwave = ?15, notes = ?16
                  WHERE id = ?11",
                 params![
                     name,
@@ -441,6 +469,11 @@ impl Book {
                     r.favourite as i64,
                     today.to_string(),
                     r.id,
+                    r.index_no.trim(),
+                    r.kcal,
+                    r.kj,
+                    r.microwave.trim(),
+                    r.notes.trim(),
                 ],
             )?;
             if n == 0 {
@@ -476,6 +509,35 @@ impl Book {
         Ok(())
     }
 
+    /// Add new recipes, such as from an import, and give back their ids
+    /// in the same order.
+    pub fn add_recipes(&self, recipes: &[Recipe], today: Date) -> Result<Vec<Id>> {
+        let db = self.db();
+        db.execute_batch("SAVEPOINT add_recipes")?;
+        let mut ids = Vec::with_capacity(recipes.len());
+        for r in recipes {
+            let mut r = r.clone();
+            r.id = 0;
+            match self.save_recipe(&r, today) {
+                Ok(id) => ids.push(id),
+                Err(e) => {
+                    db.execute_batch("ROLLBACK TO add_recipes; RELEASE add_recipes")?;
+                    return Err(e);
+                }
+            }
+        }
+        db.execute_batch("RELEASE add_recipes")?;
+        Ok(ids)
+    }
+
+    /// Remove several recipes, as when an import is taken back.
+    pub fn delete_recipes(&self, ids: &[Id]) -> Result<()> {
+        for id in ids {
+            self.delete_recipe(*id)?;
+        }
+        Ok(())
+    }
+
     /// Every recipe, for the list.
     pub fn summaries(&self) -> Result<Vec<Summary>> {
         let mut st = self.db().prepare(
@@ -486,7 +548,7 @@ impl Book {
                     (SELECT GROUP_CONCAT(collection_id) FROM recipe_collection rc WHERE rc.recipe_id = r.id),
                     r.description,
                     (SELECT GROUP_CONCAT(qty || ' ' || unit || ' ' || name, char(10)) FROM ingredient i WHERE i.recipe_id = r.id),
-                    r.source
+                    r.source, r.index_no, r.notes
              FROM recipe r",
         )?;
         let rows = st.query_map([], |r| {
@@ -497,9 +559,15 @@ impl Book {
             let description: String = r.get(12)?;
             let ingredients: String = r.get::<_, Option<String>>(13)?.unwrap_or_default();
             let source: String = r.get(14)?;
+            let index_no: String = r.get(15)?;
+            let notes: String = r.get(16)?;
             Ok(Summary {
                 id: r.get(0)?,
-                search: format!("{name}\n{description}\n{ingredients}\n{source}").to_lowercase(),
+                search: format!(
+                    "{name}\n{description}\n{ingredients}\n{source}\n{notes}\nno. {index_no}"
+                )
+                .to_lowercase(),
+                index_no,
                 name,
                 chapter: r.get(2)?,
                 total_min: total(r.get(3)?, r.get(4)?),
@@ -901,6 +969,43 @@ mod tests {
         assert_eq!(&now[..2], &[ids[1], ids[0]]);
         book.move_chapter(ids[1], -1).unwrap();
         assert_eq!(book.chapters().unwrap()[0].id, ids[1]);
+    }
+
+    #[test]
+    fn added_together_and_taken_back() {
+        let book = Book::new();
+        let mut a = Recipe::new(day(1));
+        a.name = "Lemon slice".into();
+        a.index_no = "12".into();
+        a.kcal = Some(410);
+        a.kj = Some(1716);
+        a.microwave = "1100 watt: adjust the times".into();
+        a.notes = "Keeps a week.".into();
+        a.added = day(1);
+        let mut b = Recipe::new(day(1));
+        b.name = "Pumpkin soup".into();
+        let ids = book.add_recipes(&[a, b], day(5)).unwrap();
+        assert_eq!(ids.len(), 2);
+        let back = book.recipe(ids[0]).unwrap().unwrap();
+        assert_eq!(back.index_no, "12");
+        assert_eq!((back.kcal, back.kj), (Some(410), Some(1716)));
+        assert_eq!(back.microwave, "1100 watt: adjust the times");
+        assert_eq!(back.notes, "Keeps a week.");
+        assert_eq!(back.added, day(1));
+        assert_eq!(back.changed, day(5));
+        let s = book.summaries().unwrap();
+        assert!(s.iter().any(|s| s.index_no == "12" && s.matches("no. 12")));
+        // One without a name stops the lot.
+        let bad = Recipe::new(day(1));
+        let before = book.summaries().unwrap().len();
+        assert!(book.add_recipes(&[back.clone(), bad], day(5)).is_err());
+        assert_eq!(book.summaries().unwrap().len(), before);
+        book.delete_recipes(&ids).unwrap();
+        assert!(book
+            .summaries()
+            .unwrap()
+            .iter()
+            .all(|s| !ids.contains(&s.id)));
     }
 
     #[test]

@@ -394,6 +394,10 @@ impl RecipeView {
                 kick.push(n);
             }
         }
+        let number = format!("No. {}", r.index_no);
+        if !r.index_no.is_empty() {
+            kick.push(&number);
+        }
         if !kick.is_empty() {
             ui::kicker(ui, &kick.join(" · "));
         }
@@ -405,7 +409,7 @@ impl RecipeView {
             ui.spacing_mut().item_spacing.x = 18.0;
             let fact = |ui: &mut egui::Ui, label: &str, value: String| {
                 ui.label(
-                    egui::RichText::new(format!("{label} {value}"))
+                    egui::RichText::new(format!("{label} {value}").trim_start().to_string())
                         .font(theme::body(14.0))
                         .color(p.ink2),
                 );
@@ -418,6 +422,9 @@ impl RecipeView {
             }
             if let (Some(_), Some(_)) = (r.prep_min, r.cook_min) {
                 fact(ui, "Total", minutes(r.total_min().unwrap_or(0)));
+            }
+            if let Some(e) = cookbook_core::print::energy(r.kcal, r.kj) {
+                fact(ui, "", e);
             }
             if let Some(new) = ui::stars(ui, r.rating, 18.0, true) {
                 doc.change("change the rating", |b| b.set_rating(r.id, new));
@@ -543,6 +550,10 @@ impl RecipeView {
                     });
                 });
             }
+            if !r.microwave.is_empty() {
+                ui.add_space(2.0);
+                ui::small(ui, format!("Microwave {}", r.microwave), p.ink2);
+            }
         };
         if narrow {
             ingredients(ui);
@@ -554,6 +565,13 @@ impl RecipeView {
                 ui.vertical(|ui| ingredients(ui));
                 ui.vertical(|ui| method(ui));
             });
+        }
+        if !r.notes.trim().is_empty() {
+            ui.add_space(14.0);
+            ui::h2(ui, "Cook's notes");
+            for line in r.notes.lines().filter(|l| !l.trim().is_empty()) {
+                ui::para(ui, line.trim(), theme::body(15.0), p.ink, 720.0);
+            }
         }
     }
 }

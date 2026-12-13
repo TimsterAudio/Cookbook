@@ -56,9 +56,22 @@ impl Ingredient {
                 unit,
                 name,
             } => {
-                let amt = match amount {
-                    Some(a) if (factor - 1.0).abs() > 1e-9 => a.times(factor).text(unit),
-                    _ => amount_text.clone(),
+                let scaled = amount.filter(|_| (factor - 1.0).abs() > 1e-9);
+                let amt = match scaled {
+                    Some(a) => a.times(factor).text(unit),
+                    None => amount_text.clone(),
+                };
+                // "1 Cups" made from "2 Cups" for half as many: one cup.
+                let unit = match scaled {
+                    Some(a) if a.times(factor).lo <= 1.0 && a.times(factor).hi.is_none() => {
+                        let key = unit_key(unit);
+                        if unit.len() == key.len() + 1 && unit.to_lowercase() == format!("{key}s") {
+                            unit[..key.len()].to_string()
+                        } else {
+                            unit.clone()
+                        }
+                    }
+                    _ => unit.clone(),
                 };
                 let lead = [amt.as_str(), unit.as_str()]
                     .iter()
@@ -217,11 +230,18 @@ const UNITS: &[(&str, &str)] = &[
     ("liters", "L"),
     ("tsp", "tsp"),
     ("tsps", "tsp"),
+    ("tspn", "tsp"),
+    ("tspns", "tsp"),
     ("teaspoon", "tsp"),
     ("teaspoons", "tsp"),
     ("tbsp", "tbsp"),
     ("tbsps", "tbsp"),
     ("tbs", "tbsp"),
+    ("tblspn", "tbsp"),
+    ("tblspns", "tbsp"),
+    ("tblsp", "tbsp"),
+    ("tblsps", "tbsp"),
+    ("tbls", "tbsp"),
     ("tablespoon", "tbsp"),
     ("tablespoons", "tbsp"),
     ("cup", "cup"),
@@ -413,8 +433,9 @@ pub fn number(x: f64, unit: &str) -> String {
     }
     let whole = x.floor();
     let frac = x - whole;
-    const NICE: [(f64, &str); 7] = [
+    const NICE: [(f64, &str); 8] = [
         (0.0, ""),
+        (0.125, "⅛"),
         (0.25, "¼"),
         (1.0 / 3.0, "⅓"),
         (0.5, "½"),
@@ -454,6 +475,14 @@ mod tests {
 
     fn one(x: f64) -> Option<Amount> {
         Some(Amount { lo: x, hi: None })
+    }
+
+    #[test]
+    fn halving_cups_and_quarters() {
+        let half = |q: &str, u: &str, n: &str| Row::item(q, u, n).ingredient().line(0.5);
+        assert_eq!(half("2", "Cups", "icing sugar"), "1 Cup icing sugar");
+        assert_eq!(half("1/4", "Cup", "coconut"), "⅛ Cup coconut");
+        assert_eq!(half("6", "Cups", "flour"), "3 Cups flour");
     }
 
     #[test]

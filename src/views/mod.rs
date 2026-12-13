@@ -1,8 +1,10 @@
 //! The screens: the list of recipes, one recipe, the recipe editor, the
-//! shopping list, settings, and the start screen when nothing is open.
+//! shopping list, Phil's Imports, settings, and the start screen when
+//! nothing is open.
 
 pub mod browse;
 pub mod edit;
+pub mod imports;
 pub mod recipe;
 pub mod settings;
 pub mod shopping;

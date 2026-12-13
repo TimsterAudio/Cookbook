@@ -60,6 +60,8 @@ A recipe opens like a two-page spread: the picture, the cooking history and the 
 
 **I made this today:** click it after cooking the recipe. The Made and Last made boxes keep count, and the list can be sorted by them. Clicked by mistake? Click **Undo** beside “Made today”.
 
+**At the top of the recipe** are its chapter, collections and number (No. 12, if it has one), then the prep and cook times and the calories and kilojoules a serve. Under the method is the microwave line, if the recipe has one, and below everything the **Cook's notes**: tips, swaps and where the recipe came from.
+
 **Our notes:** type a note in the box (what you changed, who loved it, what to try next time) and press Enter. Each note keeps its date, newest first. Shift+Enter starts a new line within a note. **Remove** under a note deletes it.
 
 Along the top are:
@@ -87,6 +89,8 @@ The editor has three parts side by side: **Pictures**, **Details**, and **Ingred
 | Chapter | The one chapter it belongs in, or No chapter |
 | Prep, Cook (min) | Whole numbers, such as 20; Cookbook shows 135 as 2 hr 15 min |
 | Serves | How many people the amounts are for; needed for scaling |
+| Index no. | The recipe's number in your own numbering, such as 12; search for “12” to find it |
+| Cal a serve, kJ a serve | Calories and kilojoules a serve, as whole numbers |
 | Where it's from | Nan's card box, a magazine, a website |
 | Description | A line or two about it |
 | Rating | Click a star; click it again to clear |
@@ -103,6 +107,8 @@ The editor has three parts side by side: **Pictures**, **Details**, and **Ingred
 - **Moving and removing:** drag the dots at the left of a row to move it up or down; **×** takes it out.
 
 **Method:** each step has its own numbered box. Press Enter at the end of a step to start the next one, or click **+ Step**. Pasting a list of steps splits it into boxes, and any numbers you pasted in are taken off. Drag the dots to reorder steps; **×** removes one.
+
+**Microwave and Cook's notes:** under the method. Microwave is a line about cooking it in the microwave, such as the oven's wattage and how to adjust the times. Cook's notes is for tips, swaps, what to serve it with and where the recipe came from; each line shows as its own paragraph.
 
 **Pictures:** click the **+** tile and choose one or more JPEG, PNG or WebP files, or drag picture files from a folder onto the window. The large picture is the main one, shown in the list and printed. Click a small picture to make it the main one; hover over it and click **×** to take it off. A photo of the original handwritten card is worth keeping alongside a photo of the dish. Large photos are shrunk to a sensible size, so the cookbook file stays small. You can also drop a picture onto a recipe that's open, without clicking Edit, to add it straight away.
 
@@ -135,11 +141,48 @@ The shopping list is kept in the cookbook, so it's the same on every computer th
 - **Afterwards:** **Clear ticked** removes what you've bought. **Clear all** empties the list, after asking first.
 - **Print** gives a page of what's left to get, leaving ticked things off.
 
+## Phil's Imports
+
+Phil's Imports brings in recipes written in the Word recipe template, many at once: a few files, or a whole folder with the folders inside it. Both kinds of Word file work, .doc (Word 97 to 2003) and .docx, and nothing else needs installing. The Word files are only read, never changed.
+
+1. Click **Phil's Imports** at the bottom left.
+2. Click **Choose a folder…** to bring in every Word file in a folder and the folders inside it, or **Choose files…** to pick some.
+3. Cookbook reads them and lists what it found. Nothing is added yet.
+4. Look over the list, change anything you need to, and click **Import**.
+
+**What comes in from each file:**
+
+| In the template | In Cookbook |
+| --- | --- |
+| [12] and the name, in the page header | Index no. 12, and the name with its capitals tidied: LEMON SLICE becomes Lemon Slice |
+| Serves 6-8 | Serves 6 (the first number, which the calories are for) |
+| 410 Cal / 1716 Kj Per Serve | Cal and kJ a serve |
+| Prep [15] Cook [35] | Prep 15 min, Cook 35 min. The time to serve goes in the Cook's notes |
+| Microwave (1100 Watt) and its line | The Microwave line |
+| Each group of ingredients, such as DAIRY | A heading, Dairy, with its ingredients under it in Amount, Unit and Ingredient boxes |
+| The ticked lines under the table | The method, a step each. A step that runs onto a new line is joined back up |
+| Cooks Note, Suggested Service, Integrated Recipe | Cook's notes |
+| Inception and a date, in the footer | The day the recipe was added |
+
+A recipe written out again on the next page for a different number of people is left out, since Cookbook can scale the first one. The list marks it with **Check** so you know.
+
+**Chapters:** each recipe is put in one of the chapters you already have, so an import never makes new chapters. The folder a recipe is in decides it when its name points to a chapter: Baking, or Cakes for Baking. Otherwise the recipe's name does, read from its main word: Orange Cake with Almond Crumb goes in Baking, Chicken with Mushroom Sauce in Mains, Pumpkin Soup in Soups. A recipe with nothing to go on gets No chapter. Change any of them in the list before importing, or use **Chapter for every ticked recipe** to set them all at once.
+
+**The list:**
+
+- Only ticked recipes are imported. **Tick all** and **Untick all** are above the list.
+- **All**, **Ticked**, **Worth a look** and **Couldn't read** show just those files.
+- **Same as** means the recipe looks to be in the cookbook already, with the same number or name, or is in the import twice. It isn't ticked; tick it to import it anyway.
+- **Check** means something is worth a look. Hover over the name to see what, along with the file it came from.
+- Files that couldn't be read say why, such as a damaged file, a file with a password, or the blank template.
+
+**Undo:** after importing, **Undo the import** takes out the recipes just imported, along with anything added to them since. **Import more** starts again.
+
 ## Printing a recipe
 
 Click **Print** at the top of a recipe. Cookbook opens a tidy A4 page in your web browser, and the browser's print window appears; choose the printer and click **Print**. To keep a PDF instead, choose **Save as PDF** or **Microsoft Print to PDF** as the printer.
 
-The page has the main picture, the times, the ingredients and the method, with the family's notes at the bottom. It prints at the serves showing, so set them first for a bigger or smaller batch.
+The page has the main picture, the times, the ingredients and the method, with the cook's notes and the family's notes at the bottom. It prints at the serves showing, so set them first for a bigger or smaller batch.
 
 ## Your cookbook file
 

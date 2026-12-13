@@ -29,6 +29,7 @@ pub enum Route {
     /// A recipe being changed, or a new one (`None`).
     Edit(Option<Id>),
     Shopping,
+    Imports,
     Settings,
 }
 
@@ -76,6 +77,7 @@ pub struct CookbookApp {
     recipe: views::recipe::RecipeView,
     editor: Option<views::edit::Editor>,
     shopping: views::shopping::Shopping,
+    imports: views::imports::Imports,
     settings_view: views::settings::SettingsView,
     /// A collection being named in the sidebar: which (`None` for a new
     /// one) and the name so far.
@@ -87,6 +89,8 @@ pub struct CookbookApp {
     me: String,
     /// A page being opened in the browser to print, and its file.
     printing: Option<(std::sync::mpsc::Receiver<Result<(), String>>, PathBuf)>,
+    /// Files or folders to import once a cookbook is open (`--import`).
+    pub import_paths: Vec<PathBuf>,
 }
 
 impl CookbookApp {
@@ -111,12 +115,14 @@ impl CookbookApp {
             recipe: Default::default(),
             editor: None,
             shopping: Default::default(),
+            imports: Default::default(),
             settings_view: Default::default(),
             naming: None,
             lock_prompt: None,
             message: None,
             me: who_am_i(),
             printing: None,
+            import_paths: Vec::new(),
         };
         match open {
             Some(Open::Sample) => app.open_sample(),
@@ -378,7 +384,7 @@ impl CookbookApp {
         let favs = self.lookup.recipes.iter().filter(|r| r.favourite).count();
         egui::ScrollArea::vertical()
             .id_salt("side-scroll")
-            .max_height((top + height - 126.0 - ui.cursor().top()).max(80.0))
+            .max_height((top + height - 160.0 - ui.cursor().top()).max(80.0))
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
@@ -531,12 +537,17 @@ impl CookbookApp {
 
         // The shopping list and settings, at the bottom.
         let bottom = top + height;
-        let mut y = bottom - 112.0;
+        let mut y = bottom - 146.0;
         let rows = [
             (
                 format!("Shopping list · {}", self.lookup.shopping_left),
                 matches!(self.route, Route::Shopping),
                 Route::Shopping,
+            ),
+            (
+                views::imports::TITLE.to_string(),
+                matches!(self.route, Route::Imports),
+                Route::Imports,
             ),
             (
                 "Settings".to_string(),
@@ -828,6 +839,11 @@ impl eframe::App for CookbookApp {
             if self.lookup.generation != doc.generation {
                 self.lookup = Lookup::read(&doc.book, doc.generation);
             }
+            if !self.import_paths.is_empty() {
+                let paths = std::mem::take(&mut self.import_paths);
+                self.imports.begin(&ctx, &self.lookup, paths);
+                self.go(Route::Imports);
+            }
         }
         // A recipe that's gone (deleted, or changed elsewhere) closes.
         if let (Route::Recipe(id) | Route::Edit(Some(id)), true) = (self.route, self.doc.is_some())
@@ -949,6 +965,9 @@ impl eframe::App for CookbookApp {
                                     }
                                     Route::Shopping => {
                                         self.shopping.ui(ui, doc, &self.lookup, &mut actions)
+                                    }
+                                    Route::Imports => {
+                                        self.imports.ui(ui, doc, &self.lookup, &mut actions)
                                     }
                                     Route::Settings => {
                                         if self.settings_view.ui(

@@ -4,12 +4,14 @@
 
 pub mod book;
 pub mod error;
+pub mod import;
 pub mod model;
 pub mod picture;
 pub mod print;
 pub mod qty;
 pub mod sample;
 mod schema;
+pub mod word;
 
 pub use book::Book;
 pub use error::{Error, Result};

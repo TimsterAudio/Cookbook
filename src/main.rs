@@ -3,7 +3,8 @@
 //!
 //! `cookbook` opens the cookbook used last (or the start screen),
 //! `cookbook FILE.cookbook` opens that one, and `cookbook --sample` opens a
-//! made-up cookbook to look around.
+//! made-up cookbook to look around. `--import PATH` (more than once if
+//! need be) starts Phil's Imports on those files or folders.
 
 // No console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -24,8 +25,12 @@ use settings::Settings;
 
 fn main() -> eframe::Result {
     let mut open = None;
-    for a in std::env::args().skip(1) {
-        if a == "--sample" {
+    let mut import_paths = Vec::new();
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        if a == "--import" {
+            import_paths.extend(args.next().map(std::path::PathBuf::from));
+        } else if a == "--sample" {
             open = Some(Open::Sample);
         } else if !a.starts_with("--") {
             open = Some(Open::Path(a.into()));
@@ -52,12 +57,9 @@ fn main() -> eframe::Result {
             ..Default::default()
         },
         Box::new(move |cc| {
-            Ok(Box::new(app::CookbookApp::new(
-                cc,
-                settings,
-                settings_path,
-                open,
-            )))
+            let mut app = app::CookbookApp::new(cc, settings, settings_path, open);
+            app.import_paths = import_paths;
+            Ok(Box::new(app))
         }),
     )
 }

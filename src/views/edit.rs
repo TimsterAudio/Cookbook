@@ -27,6 +27,8 @@ pub struct Editor {
     prep: String,
     cook: String,
     serves: String,
+    kcal: String,
+    kj: String,
     collections: BTreeSet<Id>,
     /// Collections typed in that don't exist yet; made on Save.
     new_collections: Vec<String>,
@@ -105,6 +107,8 @@ impl Editor {
             prep: show(draft.prep_min),
             cook: show(draft.cook_min),
             serves: show(draft.serves),
+            kcal: show(draft.kcal),
+            kj: show(draft.kj),
             collections: id
                 .and_then(|id| b.recipe_collections(id).ok())
                 .unwrap_or_default()
@@ -161,6 +165,10 @@ impl Editor {
                 Some("Prep, cook and serves need whole numbers, such as 20, or nothing.".into());
             return None;
         };
+        let (Ok(kcal), Ok(kj)) = (num(&self.kcal), num(&self.kj)) else {
+            self.error = Some("Calories and kilojoules need whole numbers, or nothing.".into());
+            return None;
+        };
         if self.draft.name.trim().is_empty() {
             self.error = Some("Give the recipe a name.".into());
             return None;
@@ -169,6 +177,8 @@ impl Editor {
         r.prep_min = prep;
         r.cook_min = cook;
         r.serves = serves;
+        r.kcal = kcal;
+        r.kj = kj;
         let collections = self.collections.clone();
         let new_collections = self.new_collections.clone();
         let removed = self.removed.clone();
@@ -358,6 +368,22 @@ impl Editor {
                     });
                 }
             });
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                let col = ((w - 20.0) / 3.0).floor();
+                for (label, value, hint) in [
+                    ("Index no.", &mut self.draft.index_no, "12"),
+                    ("Cal a serve", &mut self.kcal, "410"),
+                    ("kJ a serve", &mut self.kj, "1716"),
+                ] {
+                    ui.vertical(|ui| {
+                        ui.set_width(col);
+                        ui::field(ui, label, |ui| {
+                            ui::text_input(ui, value, hint, col);
+                        });
+                    });
+                }
+            });
             ui::field(ui, "Where it's from", |ui| {
                 ui::text_input(ui, &mut self.draft.source, "e.g. Nan's card box", w);
             });
@@ -482,6 +508,23 @@ impl Editor {
                 p.ink2,
             );
             self.steps_ui(ui);
+            ui.add_space(14.0);
+            ui::field(ui, "Microwave", |ui| {
+                ui::text_input(
+                    ui,
+                    &mut self.draft.microwave,
+                    "e.g. 1100 watt: adjust the times to suit your oven",
+                    ui.available_width(),
+                );
+            });
+            ui.add_space(6.0);
+            ui::h2(ui, "Cook's notes");
+            ui::text_area(
+                ui,
+                &mut self.draft.notes,
+                "Tips, swaps, what to serve it with, where it came from",
+                4,
+            );
         });
     }
 

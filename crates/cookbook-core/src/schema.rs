@@ -6,7 +6,7 @@ use crate::error::{Error, Result};
 
 /// The file format. Goes up when the tables change; older files are
 /// brought up to date when opened.
-pub const VERSION: i64 = 2;
+pub const VERSION: i64 = 3;
 
 const TABLES: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -31,7 +31,12 @@ CREATE TABLE recipe (
     source TEXT NOT NULL DEFAULT '',
     favourite INTEGER NOT NULL DEFAULT 0,
     added TEXT NOT NULL,
-    changed TEXT NOT NULL
+    changed TEXT NOT NULL,
+    index_no TEXT NOT NULL DEFAULT '',
+    kcal INTEGER,
+    kj INTEGER,
+    microwave TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE ingredient (
     id INTEGER PRIMARY KEY,
@@ -126,6 +131,9 @@ pub fn upgrade(db: &Connection) -> Result<()> {
     if v < 2 {
         to_2(db)?;
     }
+    if v < 3 {
+        to_3(db)?;
+    }
     Ok(())
 }
 
@@ -173,6 +181,20 @@ fn to_2(db: &Connection) -> Result<()> {
         "ALTER TABLE recipe DROP COLUMN ingredients;
          ALTER TABLE recipe DROP COLUMN method;
          UPDATE meta SET value = '2' WHERE key = 'version';",
+    )?;
+    Ok(())
+}
+
+/// Version 3: the recipe's index number, calories and kilojoules a
+/// serve, a microwave line and notes, as in the Word recipe template.
+fn to_3(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "ALTER TABLE recipe ADD COLUMN index_no TEXT NOT NULL DEFAULT '';
+         ALTER TABLE recipe ADD COLUMN kcal INTEGER;
+         ALTER TABLE recipe ADD COLUMN kj INTEGER;
+         ALTER TABLE recipe ADD COLUMN microwave TEXT NOT NULL DEFAULT '';
+         ALTER TABLE recipe ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+         UPDATE meta SET value = '3' WHERE key = 'version';",
     )?;
     Ok(())
 }
@@ -227,8 +249,14 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(v, "2");
-        // The old columns are gone.
+        assert_eq!(v, VERSION.to_string());
+        // The old columns are gone, and the new ones there.
         assert!(db.prepare("SELECT ingredients FROM recipe").is_err());
+        let (no, notes): (String, String) = db
+            .query_row("SELECT index_no, notes FROM recipe", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((no.as_str(), notes.as_str()), ("", ""));
     }
 }

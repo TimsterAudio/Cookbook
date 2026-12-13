@@ -29,8 +29,15 @@ pub fn recipe(page: &RecipePage) -> String {
     };
     let mut body = String::new();
     body.push_str("<header><div class=\"words\">");
-    if let Some(c) = page.chapter {
-        body.push_str(&format!("<div class=\"kicker\">{}</div>", esc(c)));
+    let mut kicker: Vec<String> = page.chapter.map(esc).into_iter().collect();
+    if !r.index_no.is_empty() {
+        kicker.push(format!("No. {}", esc(&r.index_no)));
+    }
+    if !kicker.is_empty() {
+        body.push_str(&format!(
+            "<div class=\"kicker\">{}</div>",
+            kicker.join(" · ")
+        ));
     }
     body.push_str(&format!("<h1>{}</h1>", esc(&r.name)));
     if !r.description.is_empty() {
@@ -45,6 +52,9 @@ pub fn recipe(page: &RecipePage) -> String {
     }
     if let Some(s) = page.serves.or(r.serves) {
         facts.push(format!("Serves {s}"));
+    }
+    if let Some(e) = energy(r.kcal, r.kj) {
+        facts.push(esc(&e));
     }
     if !facts.is_empty() {
         body.push_str(&format!(
@@ -86,9 +96,23 @@ pub fn recipe(page: &RecipePage) -> String {
     for s in r.steps() {
         body.push_str(&format!("<li>{}</li>", esc(&s)));
     }
-    body.push_str("</ol></section></main>");
+    body.push_str("</ol>");
+    if !r.microwave.is_empty() {
+        body.push_str(&format!(
+            "<p class=\"microwave\">Microwave {}</p>",
+            esc(&r.microwave)
+        ));
+    }
+    body.push_str("</section></main>");
+    if !r.notes.trim().is_empty() {
+        body.push_str("<aside><h2>Cook's notes</h2>");
+        for line in r.notes.lines().filter(|l| !l.trim().is_empty()) {
+            body.push_str(&format!("<p>{}</p>", esc(line.trim())));
+        }
+        body.push_str("</aside>");
+    }
     if !page.notes.is_empty() {
-        body.push_str("<aside><h2>Notes</h2>");
+        body.push_str("<aside><h2>Our notes</h2>");
         for n in page.notes {
             body.push_str(&format!(
                 "<p>{} <span>· {}</span></p>",
@@ -104,6 +128,18 @@ pub fn recipe(page: &RecipePage) -> String {
         page.today.strftime("%-d/%m/%Y")
     ));
     document(&r.name, &body)
+}
+
+/// Calories and kilojoules a serve, "410 Cal · 1716 kJ a serve".
+pub fn energy(kcal: Option<u32>, kj: Option<u32>) -> Option<String> {
+    let parts: Vec<String> = [
+        kcal.map(|c| format!("{c} Cal")),
+        kj.map(|k| format!("{k} kJ")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| format!("{} a serve", parts.join(" · ")))
 }
 
 /// The shopping list, ticked items left off.
@@ -148,6 +184,7 @@ header img {{ width: 62mm; max-height: 48mm; object-fit: cover; border-radius: 4
 .intro {{ margin: 0; color: #4a3f35; }}
 .facts {{ display: flex; gap: 18px; color: #6b5d4f; font-size: 10pt; }}
 .source {{ color: #6b5d4f; font-size: 10pt; }}
+.microwave {{ color: #6b5d4f; font-size: 10pt; margin-top: 10pt; }}
 main {{ display: flex; gap: 10mm; }}
 .ingredients {{ width: 62mm; flex-shrink: 0; }}
 .ingredients div {{ padding: 2px 0; }}
@@ -241,6 +278,11 @@ mod tests {
         r.serves = Some(4);
         r.ingredients = crate::qty::rows("For the batter:\n200 g flour\nSalt");
         r.method = vec!["Mix.".into(), "Fry <hot>.".into()];
+        r.index_no = "31".into();
+        r.kcal = Some(520);
+        r.kj = Some(2176);
+        r.microwave = "Not for the microwave".into();
+        r.notes = "Use fresh oil.\nServe with lemon.".into();
         let html = recipe(&RecipePage {
             recipe: &r,
             chapter: Some("Mains"),
@@ -255,6 +297,10 @@ mod tests {
         assert!(html.contains("<li>Fry &lt;hot&gt;.</li>"));
         assert!(html.contains("Serves 2"));
         assert!(html.contains("Printed 11/12/2026"));
+        assert!(html.contains("Mains · No. 31"));
+        assert!(html.contains("520 Cal · 2176 kJ a serve"));
+        assert!(html.contains("Microwave Not for the microwave"));
+        assert!(html.contains("<h2>Cook's notes</h2><p>Use fresh oil.</p><p>Serve with lemon.</p>"));
     }
 
     #[test]

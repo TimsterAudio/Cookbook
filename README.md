@@ -12,12 +12,16 @@ The family recipes, kept on your own computer. One program for Windows
 - **Made it:** mark the day you cooked it, and keep notes on what you changed.
 - **Shopping list:** add a recipe's ingredients; the same things add up.
 - **Print** a recipe or the shopping list on one A4 page.
+- **Phil's Imports:** bring in recipes written in the Word recipe template
+  (`.doc` or `.docx`), a folder of hundreds at once, checked before they're
+  added, with each put in a chapter and an undo afterwards.
 
 The cookbook is one `.cookbook` file in a folder you choose. It saves itself
 a moment after each change, is locked while open so two computers can't
 change it at once, and keeps dated backups in a `Backups` folder beside it.
 
-Run `cookbook --sample` to look around a made-up cookbook.
+Run `cookbook --sample` to look around a made-up cookbook. Add
+`--import FOLDER` to start Phil's Imports on a folder or file straight away.
 
 ## Download
 
