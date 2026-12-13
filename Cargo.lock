@@ -540,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "cookbook"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cookbook-core",
  "dirs",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "cookbook-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cfb",
  "image",
