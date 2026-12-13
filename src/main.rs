@@ -13,6 +13,7 @@ mod app;
 mod doc;
 mod opener;
 mod pictures;
+mod printing;
 mod settings;
 mod theme;
 mod ui;

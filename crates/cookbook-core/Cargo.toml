@@ -14,3 +14,5 @@ thiserror = "2"
 cfb = "0.17"
 quick-xml = "0.42"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+krilla = "0.8"
+ttf-parser = "0.25.1"

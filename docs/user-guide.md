@@ -68,7 +68,7 @@ Along the top are:
 
 - **Favourite:** adds the recipe to Favourites, or takes it out.
 - **Collections:** tick the collections the recipe belongs in, or make a new one.
-- **Print:** opens the recipe as a page to print (see Printing a recipe, below).
+- **Print:** prints the recipe, or saves it as a PDF (see Printing a recipe, below).
 - **Edit:** change anything about the recipe.
 
 **Add to shopping list**, under the ingredients, puts them on the shopping list at the amounts showing, so scale the recipe first if you're cooking for a crowd.
@@ -180,9 +180,16 @@ A recipe written out again on the next page for a different number of people is 
 
 ## Printing a recipe
 
-Click **Print** at the top of a recipe. Cookbook opens a tidy A4 page in your web browser, and the browser's print window appears; choose the printer and click **Print**. To keep a PDF instead, choose **Save as PDF** or **Microsoft Print to PDF** as the printer.
+Click **Print** at the top of a recipe. Cookbook makes the page itself and shows a small Print box:
 
-The page has the main picture, the times, the ingredients and the method, with the cook's notes and the family's notes at the bottom. It prints at the serves showing, so set them first for a bigger or smaller batch.
+- **Printer:** the computer's default printer, or any other printer set up on it. Cookbook remembers the one you pick.
+- **Copies:** click **−** and **+**.
+- **Print** sends the page straight to the printer.
+- **Save as PDF…** keeps the page as a PDF file wherever you choose, to email or print later.
+
+On Windows the box has no printer or copies to choose: its button reads **Open to print**, the page opens in your PDF viewer (Microsoft Edge, unless you've chosen another), and you choose the printer and print from there with Ctrl+P.
+
+The page is A4, in one column: the chapter and recipe number, the name, the times, serves and energy, with the main picture to the right; then the ingredients, and the method underneath them. The microwave line, the cook's notes and the family's notes come last. A long recipe carries on to a second page, numbered at the foot. It prints at the serves showing, so set them first for a bigger or smaller batch.
 
 ## Your cookbook file
 

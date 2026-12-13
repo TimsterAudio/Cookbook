@@ -88,7 +88,7 @@ impl RecipeView {
                         .pictures
                         .first()
                         .and_then(|p| doc.book.picture_bytes(*p, false).ok().flatten());
-                    let html = print::recipe(&RecipePage {
+                    let pdf = print::recipe(&RecipePage {
                         recipe: &r,
                         chapter: lookup.chapter(r.chapter),
                         serves: self.serves.or(r.serves),
@@ -96,7 +96,7 @@ impl RecipeView {
                         notes: &self.notes,
                         today,
                     });
-                    actions.push(Action::Print(r.name.clone(), html));
+                    actions.push(Action::Print(r.name.clone(), pdf));
                 }
                 let label = if self.collections.is_empty() {
                     "Add to a collection".to_string()

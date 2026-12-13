@@ -54,8 +54,8 @@ pub enum Action {
     CloseBook,
     BackupNow,
     ChooseBackupDir,
-    /// Open this page in the browser to print: a file name and the page.
-    Print(String, String),
+    /// Print: what it is, and the page as a PDF (or why it couldn't be made).
+    Print(String, Result<Vec<u8>, String>),
 }
 
 /// What to open at startup.
@@ -87,8 +87,8 @@ pub struct CookbookApp {
     /// A message for the start screen, such as why a cookbook didn't open.
     message: Option<String>,
     me: String,
-    /// A page being opened in the browser to print, and its file.
-    printing: Option<(std::sync::mpsc::Receiver<Result<(), String>>, PathBuf)>,
+    /// The Print box, while it's open.
+    print_dialog: Option<crate::printing::PrintDialog>,
     /// Files or folders to import once a cookbook is open (`--import`).
     pub import_paths: Vec<PathBuf>,
 }
@@ -121,7 +121,7 @@ impl CookbookApp {
             lock_prompt: None,
             message: None,
             me: who_am_i(),
-            printing: None,
+            print_dialog: None,
             import_paths: Vec::new(),
         };
         match open {
@@ -304,13 +304,8 @@ impl CookbookApp {
                     self.save_settings();
                 }
             }
-            Action::Print(name, html) => match write_print(&name, &html) {
-                Ok(path) => {
-                    if let Some(d) = &mut self.doc {
-                        d.toast("Opening the page in your web browser…");
-                    }
-                    self.printing = Some((crate::opener::open(&path), path));
-                }
+            Action::Print(name, pdf) => match pdf {
+                Ok(pdf) => self.print_dialog = Some(crate::printing::PrintDialog::new(name, pdf)),
                 Err(e) => {
                     if let Some(d) = &mut self.doc {
                         d.toast(format!("Couldn't make the page to print: {e}"));
@@ -742,26 +737,6 @@ fn backup(book: &Book, settings: &Settings) -> cookbook_core::Result<PathBuf> {
     book.backup(&dir, &stamp)
 }
 
-/// Write a page to print and open it in the web browser.
-/// Write a page to print, and say where it went.
-fn write_print(name: &str, html: &str) -> std::io::Result<PathBuf> {
-    let dir = crate::opener::print_dir();
-    std::fs::create_dir_all(&dir)?;
-    let safe: String = name
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == ' ' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let path = dir.join(format!("{}.html", safe.trim()));
-    std::fs::write(&path, html)?;
-    Ok(path)
-}
-
 fn since(secs: i64) -> String {
     jiff::Timestamp::from_second(secs)
         .map(|t| {
@@ -807,30 +782,6 @@ impl eframe::App for CookbookApp {
         let p = Palette::of(&ctx);
         let wake = self.doc.as_mut().and_then(|d| d.tick());
         // How opening a page to print went.
-        if let Some((rx, path)) = &self.printing {
-            match rx.try_recv() {
-                Ok(r) => {
-                    let msg = match r {
-                        Ok(()) => "Opened in your web browser to print".to_string(),
-                        Err(why) => {
-                            ctx.copy_text(path.display().to_string());
-                            format!(
-                                "Couldn't open a web browser ({why}). The page is saved as {}; open it in your browser to print. Its location is copied.",
-                                path.display()
-                            )
-                        }
-                    };
-                    if let Some(d) = &mut self.doc {
-                        d.toast(msg);
-                    }
-                    self.printing = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    ctx.request_repaint_after(Duration::from_millis(100));
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.printing = None,
-            }
-        }
         ctx.request_repaint_after(
             wake.unwrap_or(Duration::from_secs(1))
                 .min(Duration::from_secs(1)),
@@ -986,6 +937,16 @@ impl eframe::App for CookbookApp {
                 toasts(ui, doc);
             });
 
+        if let Some(dialog) = &mut self.print_dialog {
+            let (outcome, changed) = dialog.ui(&ctx, &mut self.settings);
+            settings_changed |= changed;
+            if let crate::printing::Outcome::Close(msg) = outcome {
+                self.print_dialog = None;
+                if let (Some(m), Some(d)) = (msg, &mut self.doc) {
+                    d.toast(m);
+                }
+            }
+        }
         if settings_changed {
             apply_theme(&ctx, self.settings.theme);
             self.save_settings();

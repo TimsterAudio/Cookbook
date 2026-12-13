@@ -34,6 +34,8 @@ pub struct Settings {
     pub recent: Vec<PathBuf>,
     /// Where backups go; none means a Backups folder beside the cookbook.
     pub backup_dir: Option<PathBuf>,
+    /// The printer chosen last; none means the default printer.
+    pub printer: Option<String>,
 }
 
 const MAX_RECENT: usize = 6;

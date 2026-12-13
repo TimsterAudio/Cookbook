@@ -131,18 +131,13 @@ pub fn serif_medium(size: f32) -> FontId {
 /// for the few symbols they lack.
 pub fn install_fonts(ctx: &egui::Context) {
     let mut defs = FontDefinitions::default();
+    use cookbook_core::fonts;
     let faces: [(&str, &'static [u8]); 5] = [
-        (F_BODY, include_bytes!("../assets/fonts/Inter-Regular.ttf")),
-        (F_MEDIUM, include_bytes!("../assets/fonts/Inter-Medium.ttf")),
-        (F_SEMI, include_bytes!("../assets/fonts/Inter-SemiBold.ttf")),
-        (
-            F_SERIF,
-            include_bytes!("../assets/fonts/Fraunces-SemiBold.ttf"),
-        ),
-        (
-            F_SERIF_MEDIUM,
-            include_bytes!("../assets/fonts/Fraunces-Medium.ttf"),
-        ),
+        (F_BODY, fonts::INTER_REGULAR),
+        (F_MEDIUM, fonts::INTER_MEDIUM),
+        (F_SEMI, fonts::INTER_SEMIBOLD),
+        (F_SERIF, fonts::FRAUNCES_SEMIBOLD),
+        (F_SERIF_MEDIUM, fonts::FRAUNCES_MEDIUM),
     ];
     let fallback = defs.families[&FontFamily::Proportional].clone();
     for (name, bytes) in faces {

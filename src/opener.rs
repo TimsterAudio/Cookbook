@@ -1,24 +1,15 @@
-//! Opening a page in the web browser, and finding out whether that worked.
+//! Opening a file in the program that shows it (the PDF viewer, for
+//! printing on Windows), and finding out whether that worked.
 //!
-//! Starting `xdg-open` only says the command started, not that a browser
+//! Starting `xdg-open` only says the command started, not that anything
 //! opened, so each way is tried in turn, on a thread, until one succeeds.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-/// Where pages to print are written. On Linux that's Downloads › Cookbook,
-/// since a browser installed as a Flatpak or Snap often can't read /tmp.
-pub fn print_dir() -> PathBuf {
-    #[cfg(all(unix, not(target_os = "macos")))]
-    if let Some(d) = dirs::download_dir() {
-        return d.join("Cookbook");
-    }
-    std::env::temp_dir().join("Cookbook")
-}
-
-/// Open `path` in the browser on a thread. The answer is `Ok` once
+/// Open `path` on a thread. The answer is `Ok` once
 /// something took it, or why nothing did.
 pub fn open(path: &Path) -> Receiver<Result<(), String>> {
     let (tx, rx) = mpsc::channel();
@@ -45,9 +36,9 @@ fn open_now(path: &Path) -> Result<(), String> {
         }
     }
     if tried.is_empty() {
-        Err("no way to open a web browser was found".into())
+        Err("Nothing was found to open it with.".into())
     } else {
-        Err(format!("{} didn't open a browser", tried.join(", ")))
+        Err(format!("{} couldn't open it.", tried.join(", ")))
     }
 }
 
