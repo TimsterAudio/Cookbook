@@ -1,6 +1,6 @@
 # Cookbook user guide
 
-For Cookbook 0.1.
+For Cookbook 0.2.
 
 Cookbook keeps the family's recipes in one file on your computer, with pictures, notes, a shopping list and printing. There is nothing to install and no account to make.
 
