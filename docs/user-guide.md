@@ -189,7 +189,9 @@ Click **Print** at the top of a recipe. Cookbook makes the page itself and shows
 
 On Windows the box has no printer or copies to choose: its button reads **Open to print**, the page opens in your PDF viewer (Microsoft Edge, unless you've chosen another), and you choose the printer and print from there with Ctrl+P.
 
-The page is A4, in one column: the chapter and recipe number, the name, the times, serves and energy, with the main picture to the right; then the ingredients, and the method underneath them. The microwave line, the cook's notes and the family's notes come last. A long recipe carries on to a second page, numbered at the foot. It prints at the serves showing, so set them first for a bigger or smaller batch.
+The page is A4: the chapter and recipe number, the name, the times, serves and energy, with the main picture to the right; then the ingredients, as a table in two columns with the amounts lined up; then the method underneath, across the page. The microwave line, the cook's notes and the family's notes come last. It prints at the serves showing, so set them first for a bigger or smaller batch.
+
+A recipe prints on one page whenever it can. If it's too long at the usual size, Cookbook makes the text a little smaller, and leaves the picture off if that's still not enough; the Print box says so. A recipe too long for one page even then prints on two or more, numbered at the foot, and the Print box says why: how many pages it needs and which part takes the most room, such as "the method, with 40 steps".
 
 ## Your cookbook file
 

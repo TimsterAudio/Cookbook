@@ -22,6 +22,9 @@ pub struct PrintDialog {
     /// What's being printed, such as the recipe's name.
     pub title: String,
     pdf: Vec<u8>,
+    pages: usize,
+    /// How it was fitted onto one page, or why it couldn't be.
+    note: Option<String>,
     /// The printers, once found, and the default one.
     printers: Option<(Vec<String>, Option<String>)>,
     finding: Option<Receiver<(Vec<String>, Option<String>)>>,
@@ -39,10 +42,12 @@ pub enum Outcome {
 }
 
 impl PrintDialog {
-    pub fn new(title: String, pdf: Vec<u8>) -> PrintDialog {
+    pub fn new(title: String, pdf: cookbook_core::print::Pdf) -> PrintDialog {
         PrintDialog {
             title,
-            pdf,
+            pdf: pdf.bytes,
+            pages: pdf.pages,
+            note: pdf.note,
             printers: None,
             finding: None,
             copies: 1,
@@ -93,7 +98,15 @@ impl PrintDialog {
             ui.set_width(440.0);
             ui.spacing_mut().item_spacing.y = 12.0;
             ui::h2(ui, "Print");
-            ui::para(ui, self.title.as_str(), theme::body(15.0), p.ink, 440.0);
+            let title = match self.pages {
+                1 => format!("{} · 1 page", self.title),
+                n => format!("{} · {n} pages", self.title),
+            };
+            ui::para(ui, &title, theme::body(15.0), p.ink, 440.0);
+            if let Some(note) = &self.note {
+                let color = if self.pages > 1 { p.warn } else { p.ink2 };
+                ui::para(ui, note, theme::body(13.5), color, 440.0);
+            }
 
             let mut can_print = true;
             if DIRECT {

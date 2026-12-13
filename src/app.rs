@@ -55,7 +55,7 @@ pub enum Action {
     BackupNow,
     ChooseBackupDir,
     /// Print: what it is, and the page as a PDF (or why it couldn't be made).
-    Print(String, Result<Vec<u8>, String>),
+    Print(String, Result<cookbook_core::print::Pdf, String>),
 }
 
 /// What to open at startup.
