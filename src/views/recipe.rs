@@ -83,6 +83,12 @@ impl RecipeView {
                 if ui::button(ui, "Edit", Btn::Primary).clicked() {
                     actions.push(Action::Go(Route::Edit(Some(id))));
                 }
+                if ui::button(ui, "Cook mode", Btn::Secondary)
+                    .on_hover_text("One step at a time, in big type, with timers")
+                    .clicked()
+                {
+                    actions.push(Action::Cook(Box::new(r.clone()), self.serves));
+                }
                 if ui::button(ui, "Print", Btn::Secondary).clicked() {
                     let picture = self
                         .pictures

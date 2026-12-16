@@ -3,6 +3,7 @@
 //! and the printable pages.
 
 pub mod book;
+pub mod cook;
 pub mod error;
 pub mod fonts;
 pub mod import;

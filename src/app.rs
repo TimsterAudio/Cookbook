@@ -56,6 +56,8 @@ pub enum Action {
     ChooseBackupDir,
     /// Print: what it is, and the page as a PDF (or why it couldn't be made).
     Print(String, Result<cookbook_core::print::Pdf, String>),
+    /// Cook mode for a recipe, made for this many people.
+    Cook(Box<cookbook_core::model::Recipe>, Option<u32>),
 }
 
 /// What to open at startup.
@@ -89,6 +91,7 @@ pub struct CookbookApp {
     me: String,
     /// The Print box, while it's open.
     print_dialog: Option<crate::printing::PrintDialog>,
+    cook: Option<views::cook::CookMode>,
     /// Files or folders to import once a cookbook is open (`--import`).
     pub import_paths: Vec<PathBuf>,
 }
@@ -122,6 +125,7 @@ impl CookbookApp {
             message: None,
             me: who_am_i(),
             print_dialog: None,
+            cook: None,
             import_paths: Vec::new(),
         };
         match open {
@@ -303,6 +307,9 @@ impl CookbookApp {
                     self.settings.backup_dir = Some(dir);
                     self.save_settings();
                 }
+            }
+            Action::Cook(recipe, serves) => {
+                self.cook = Some(views::cook::CookMode::new(*recipe, serves));
             }
             Action::Print(name, pdf) => match pdf {
                 Ok(pdf) => self.print_dialog = Some(crate::printing::PrintDialog::new(name, pdf)),
@@ -824,6 +831,25 @@ impl eframe::App for CookbookApp {
                     _ => {}
                 }
             }
+        }
+
+        // Cook mode fills the window until it's left.
+        if self.doc.is_none() {
+            self.cook = None;
+        }
+        if let Some(cook) = &mut self.cook {
+            let outcome = egui::CentralPanel::no_frame()
+                .frame(Frame::new().fill(p.paper))
+                .show(ui, |ui| cook.ui(ui))
+                .inner;
+            if let views::cook::Outcome::Leave = outcome {
+                let id = cook.recipe_id();
+                self.cook = None;
+                if self.lookup.recipes.iter().any(|r| r.id == id) {
+                    self.go(Route::Recipe(id));
+                }
+            }
+            return;
         }
 
         let screen = ctx.content_rect();

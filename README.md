@@ -11,6 +11,8 @@ The family recipes, kept on your own computer. One program for Windows
 - **Pictures:** drop photos on the window, or a photo of the original card.
 - **Made it:** mark the day you cooked it, and keep notes on what you changed.
 - **Shopping list:** add a recipe's ingredients; the same things add up.
+- **Cook mode:** one step at a time in big type, with that step's ingredients,
+  timers from the times in the step, and the screen kept on.
 - **Print** a recipe or the shopping list: Cookbook makes an A4 PDF, sends it to the printer on Linux (CUPS) or opens it in the PDF viewer on Windows, or saves it.
 - **Phil's Imports:** bring in recipes written in the Word recipe template
   (`.doc` or `.docx`), a folder of hundreds at once, checked before they're

@@ -540,21 +540,24 @@ dependencies = [
 
 [[package]]
 name = "cookbook"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
+ "ashpd",
  "cookbook-core",
  "dirs",
  "eframe",
  "jiff",
+ "pollster",
  "rfd",
  "serde",
  "serde_json",
+ "windows-sys 0.59.0",
  "winresource",
 ]
 
 [[package]]
 name = "cookbook-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "cfb",
  "image",

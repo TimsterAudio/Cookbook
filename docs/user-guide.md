@@ -1,6 +1,6 @@
 # Cookbook user guide
 
-For Cookbook 0.3.1.
+For Cookbook 0.3.2.
 
 Cookbook keeps the family's recipes in one file on your computer, with pictures, notes, a shopping list and printing. There is nothing to install and no account to make.
 
@@ -68,6 +68,7 @@ Along the top are:
 
 - **Favourite:** adds the recipe to Favourites, or takes it out.
 - **Collections:** tick the collections the recipe belongs in, or make a new one.
+- **Cook mode:** the recipe one step at a time, in big type, for the kitchen (see Cook mode, below).
 - **Print:** prints the recipe, or saves it as a PDF (see Printing a recipe, below).
 - **Edit:** change anything about the recipe.
 
@@ -177,6 +178,16 @@ A recipe written out again on the next page for a different number of people is 
 - Files that couldn't be read say why, such as a damaged file, a file with a password, or the blank template.
 
 **Undo:** after importing, **Undo the import** takes out the recipes just imported, along with anything added to them since. **Import more** starts again.
+
+## Cook mode
+
+Click **Cook mode** at the top of a recipe when you start cooking. It fills the window with one step at a time, in type big enough to read from across the bench. Set the serves first if you're making more or less; cook mode uses those amounts.
+
+- **For this step**, down the left, lists the ingredients the step mentions, with their amounts: “Mix the oats, flour, sugar and coconut” shows those four. **All the ingredients** shows the whole list, with this step's marked; **Just this step's** goes back.
+- **Moving between steps:** **Next step** and **Back** at the bottom, or the → and ← keys (Space also goes on). The line under the top bar fills as you go, and the next step is shown underneath, so nothing takes you by surprise.
+- **Timers:** when a step mentions a time, such as “bake for 12–15 minutes”, a **Start a timer** button appears for it. A range starts the shorter time, so you check early. **Another timer…** offers 1 minute to 1 hour for anything else. Timers sit along the bottom and keep going as you move between steps; pause or stop one with its buttons. When one finishes it flashes, says **Done** and sounds a chime; click **OK** to put it away.
+- **The screen stays on** while cook mode is open, so it doesn't dim or lock while your hands are busy.
+- **Leaving:** **Leave cook mode**, Escape, or **Finished** on the last step. If a timer is still going, Cookbook asks first, since leaving stops it.
 
 ## Printing a recipe
 

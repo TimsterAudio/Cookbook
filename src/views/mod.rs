@@ -3,6 +3,7 @@
 //! nothing is open.
 
 pub mod browse;
+pub mod cook;
 pub mod edit;
 pub mod imports;
 pub mod recipe;
